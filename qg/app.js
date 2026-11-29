@@ -183,6 +183,50 @@ function todayBlock(){
     <div style="flex:1 1 140px;min-width:0;display:flex;flex-direction:column;gap:4px"><div class="line" style="padding:0;border:0"><span class="l">Relances en retard</span><span class="r num" style="color:${todo.length?'var(--red)':'var(--muted)'}">${todo.length}</span></div><div class="line" style="padding:0;border:0"><span class="l">R1 / R2 cette semaine</span><span class="r num">${S.agenda.filter(e=>e.k==='meet'&&diff(e.d)>=0&&diff(e.d)<7).length}</span></div><div class="line" style="padding:0;border:0"><span class="l">Comptes à contacter</span><span class="r num">${S.ig.filter(x=>!x.fait).length}</span></div></div></div>`;
 }
 
+// ---------- Ma semaine (du dimanche au samedi) ----------
+// Premiers messages = comptes cochés dans Prospection IG (dm_jours) ; messages aux prospects du CRM = notes « Fait / DM envoyé / Lead magnet… » ;
+// lead magnets = date lm_envoye (hors inscrits tout seuls via /prepa) ; R1 / R2 calés = note « R1 calé » ou passage à l'étape, comptés le jour où c'est calé.
+let SEM=0,WKQ_OPEN=false;
+document.addEventListener('toggle',e=>{if(e.target.matches&&e.target.matches('details[data-wkq]'))WKQ_OPEN=e.target.open},true);
+const debSem=k=>{const x=new Date(TODAY+'T12:00:00');x.setDate(x.getDate()-x.getDay()+7*k);return x};
+const joursSem=k=>{const a=debSem(k);return Array.from({length:7},(_,i)=>{const x=new Date(a);x.setDate(a.getDate()+i);return iso(x)})};
+const RE_MSG=/^(Fait :|DM envoyé :|Lead magnet envoyé|Vidéo d'offre envoyée|Lien (de paiement )?Stripe|Lien Stripe|Récap|R[12] calé)/;
+const RE_R=r=>new RegExp(`^${r} calé|→ « ${r} ·`);
+function semStats(k,n){
+  const J=joursSem(k).slice(0,n||7),inJ=x=>!!x&&J.includes(x.slice(0,10)),P=id=>S.prospects.find(p=>p.id===id);
+  const froids=J.reduce((s,j)=>s+(S.dm[j]||0),0);
+  const viaIG=new Set(S.ig.filter(x=>x.fait&&inJ(x.fait_le)&&x.prospect_id).map(x=>x.prospect_id));
+  const ids=re=>Object.entries(S.notes).filter(([id,L])=>P(id)&&L.some(n=>J.includes(n.d)&&re.test(n.t))).map(([id])=>P(id));
+  const crm=ids(RE_MSG);
+  const lm=S.prospects.filter(p=>inJ(p.lm_envoye)&&p.source!=='prepa');
+  const ins=S.prospects.filter(p=>p.source==='prepa'&&inJ(p.created_at));
+  return {J,froids,crm,pers:froids+crm.filter(p=>!viaIG.has(p.id)).length,lm,ins,r1:ids(RE_R('R1')),r2:ids(RE_R('R2'))};
+}
+function semBlock(){
+  const s=semStats(SEM),o=semStats(SEM-1),J=joursSem(SEM),nj=new Date(TODAY+'T12:00:00').getDay()+1,oc=SEM===0&&nj<7?semStats(-1,nj):null;
+  const lab=SEM===0?'Cette semaine':SEM===-1?'Semaine dernière':'Il y a '+(-SEM)+' semaines';
+  // semaine en cours : on compare à la semaine dernière AU MÊME JOUR (sinon tout est rouge le dimanche)
+  const cmp=(a,b,c)=>{const r=c==null?b:c,n=a-r;return `<span class="sub">${SEM===0?(c==null?'sem. dernière':'sem. dernière à ce jour'):'semaine d\'avant'} : ${r}${n?` <b class="${n>0?'up':'bad'}">${n>0?'+':''}${n}</b>`:''}${c==null?'':` · ${b} au total`}</span>`};
+  const jours=k=>`<span class="wkd">${J.map(j=>{const n=S.dm[j]||0;return `<i title="${fmtJ(j)} · ${n}" class="${j===TODAY?'cur':''}${j>TODAY?' fut':''}"><b style="height:${Math.min(100,n/Math.max(1,OBJ_DM())*100)}%"></b></i>`}).join('')}</span>`;
+  const noms=L=>L.length?L.map(p=>`<button class="name" data-open="${p.id}">${esc(prenom(p.prenom))}</button>`).join(', '):'<span style="color:var(--dim)">personne</span>';
+  const C2=f=>oc?f(oc):null;
+  const K=[
+    ['Personnes contactées',s.pers,o.pers,C2(x=>x.pers),`${s.froids} en premier message · ${s.crm.length} dans le CRM`],
+    ['Premiers messages',s.froids,o.froids,C2(x=>x.froids),jours()],
+    ['Lead magnets envoyés',s.lm.length,o.lm.length,C2(x=>x.lm.length),s.ins.length?`+ ${s.ins.length} inscrit${s.ins.length>1?'s':''} tout seul${s.ins.length>1?'s':''} via tes vidéos`:''],
+    ['R1 calés',s.r1.length,o.r1.length,C2(x=>x.r1.length),''],
+    ['R2 calés',s.r2.length,o.r2.length,C2(x=>x.r2.length),''],
+  ];
+  return `<section class="block wkb"><div class="bh"><h2>Ma semaine</h2><span class="sub">${fmtJ(J[0])} ${fmtS(J[0]).replace(/^\d+ /,'')} → ${fmtJ(J[6])} ${fmtS(J[6]).replace(/^\d+ /,'')}</span><span class="right"><button class="btn sm" data-sem="-1" aria-label="Semaine précédente">‹</button><span class="badge plain">${lab}</span><button class="btn sm" data-sem="1" aria-label="Semaine suivante" ${SEM>=0?'disabled':''}>›</button></span></div>
+    <div class="wk">${K.map(([l,v,b,c,x])=>`<div class="kpi"><span class="lab">${l}</span><span class="val num">${v}</span>${cmp(v,b,c)}${x?`<span class="sub">${x}</span>`:''}</div>`).join('')}</div>
+    <details class="plus wkq" data-wkq ${WKQ_OPEN?'open':''}><summary><span class="o">Voir qui</span><span class="c">Réduire</span></summary><div class="lines">
+      <div class="line"><span class="l">Messages dans le CRM</span><span class="r">${noms(s.crm)}</span></div>
+      <div class="line"><span class="l">Lead magnets</span><span class="r">${noms(s.lm)}</span></div>
+      <div class="line"><span class="l">R1 calés</span><span class="r">${noms(s.r1)}</span></div>
+      <div class="line"><span class="l">R2 calés</span><span class="r">${noms(s.r2)}</span></div>
+    </div></details></section>`;
+}
+
 // ---------- vues ----------
 // « À relancer » : les 3 plus urgents visibles, le reste dans un déroulant (sinon un grand vide à gauche)
 const REL_N=3;let REL_OPEN=false;
@@ -208,6 +252,7 @@ function vDash(){
     <div class="kpi"><span class="lab">${ICON.links}Nouveaux prospects · 7 j<span class="tag up">+${leads7}</span></span><span class="val">${num(leads7)}</span></div>
     <div class="kpi"><span class="lab">${ICON.prosp}Relances en retard<span class="tag ${todo.length?'bad':'up'}">${todo.length?'à faire':'à jour'}</span></span><span class="val">${num(todo.length)}</span><span class="sub">${g} signé${g>1?'s':''} sur ${g+l} décision${g+l>1?'s':''}${g+l?' · '+Math.round(g/(g+l)*100)+' %':''}</span></div>
   </div>
+  ${semBlock()}
   <div class="split first">
     <section class="block"><div class="bh"><h2>Aujourd'hui</h2><span class="sub">${T0.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</span><span class="right"><a class="btn sm" href="#prospection">Prospecter</a><a class="btn sm" href="#agenda">Agenda</a><button class="btn sm" data-newvideo>+ Idée</button></span></div>
       ${todayBlock()}
@@ -975,6 +1020,7 @@ document.addEventListener('click',async e=>{
     const r=await ins('liens',{slug,video_slug:v.slug,nom:g.nom,cible});S.liens.push(r);closeSheet();render();navigator.clipboard&&navigator.clipboard.writeText(`${C.site}/go/${slug}`).catch(()=>{});toast(`Lien /go/${slug} créé et copié`)});return}
   if(t.dataset.dellien){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const sl=t.dataset.dellien;await q(T('liens').delete().eq('slug',sl));S.liens=S.liens.filter(l=>l.slug!==sl);render();toast('Lien supprimé');return}
   if(t.hasAttribute('data-newvideo')){openIdee();return}
+  if(t.dataset.sem){SEM=Math.min(0,SEM+(+t.dataset.sem));render();return}
   if(t.hasAttribute('data-micidee')){dicter($('g-titre'));return}
   if(t.dataset.vstep){const v=S.videos.find(x=>x.slug===t.dataset.vstep);const st=Math.min(4,v.statut+1);await q(T('videos').update({statut:st,publiee_le:st===4?TODAY:v.publiee_le}).eq('slug',v.slug));v.statut=st;if(st===4)v.publiee_le=TODAY;render();if(st===4&&!isReel(v)){openYtUrl(v);toast(`Publiée · colle ${C.site}/go/${v.slug} en description`)}else toast(st===4?`« ${v.titre} » publié`:`${v.titre} → ${STEPS[st-1]}`);return}
   if(t.dataset.delvideo){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const sl=t.dataset.delvideo;await q(T('videos').delete().eq('slug',sl));S.videos=S.videos.filter(v=>v.slug!==sl);render();toast('Idée supprimée');return}

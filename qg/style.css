@@ -484,3 +484,15 @@ details.plus[open] .c{display:inline}
   .srch input{font-size:16px}
 }
 @media (prefers-reduced-motion:reduce){.srch{transition:none}}
+/* Ma semaine (dimanche → samedi) */
+.wk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 -18px}
+.wk .kpi+.kpi{border-left:1px solid var(--line)}
+.wk .sub b{font-weight:600}.wk .sub b.up{color:var(--green)}.wk .sub b.bad{color:var(--red)}
+.wkd{display:flex;gap:3px;align-items:flex-end;height:18px;margin-top:2px}
+.wkd i{flex:1;max-width:14px;height:100%;background:#1b1b21;border-radius:2px;position:relative;overflow:hidden}
+.wkd i b{position:absolute;left:0;right:0;bottom:0;background:var(--muted);border-radius:2px}
+.wkd i.cur b{background:var(--red)}.wkd i.cur{outline:1px solid rgba(255,59,59,.45)}.wkd i.fut{opacity:.45}
+.wkq .line .r{white-space:normal;text-align:right}
+.wkq .line .r .name{font:inherit;color:var(--fg)}
+@media (max-width:1100px){.wk{grid-template-columns:repeat(3,minmax(0,1fr))}.wk .kpi:nth-child(4){border-left:0}.wk .kpi:nth-child(-n+3){border-bottom:1px solid var(--line)}}
+@media (max-width:620px){.wk{grid-template-columns:repeat(2,minmax(0,1fr))}.wk .kpi:nth-child(n){border-left:0;border-bottom:1px solid var(--line)}.wk .kpi:first-child{grid-column:1/-1}.wk .kpi:nth-child(odd):not(:first-child){border-left:1px solid var(--line)}.wk .kpi:nth-child(n+4){border-bottom:0}}
