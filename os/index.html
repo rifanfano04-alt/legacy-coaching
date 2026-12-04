@@ -16050,11 +16050,11 @@ const css = `#beta-porte{position:fixed;inset:0;z-index:2147483000;display:grid;
 function porte(html) {
   let p = document.getElementById('beta-porte');
   if (!p) { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); p = document.createElement('div'); p.id = 'beta-porte'; document.body.appendChild(p); }
-  p.classList.remove('part'); p.innerHTML = `<div class="bp"><div class="bp-m">LEGACY<small>BÊTA</small></div>${html}</div>`; return p;
+  p.classList.remove('part'); p.innerHTML = `<div class="bp"><div class="bp-m">LEGACY</div>${html}</div>`; return p;
 }
 function fermerPorte() { const p = document.getElementById('beta-porte'); if (!p) return; p.classList.add('part'); setTimeout(() => p.remove(), 500); }
 function demanderCode(msg) {
-  const p = porte(`<p>Ton code, le même que dans ton app actuelle.<br>La bêta lit et écrit ton Sheet, et seulement le tien.</p>
+  const p = porte(`<p>Entre le code que ton coach t'a envoyé.</p>
     <form id="bp-f" autocomplete="off"><input id="bp-c" type="password" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="CODE" aria-label="Ton code"><button type="submit">ENTRER</button></form>
     ${msg ? `<p class="bp-err">${msg}</p>` : ''}`);
   setTimeout(() => { const c = document.getElementById('bp-c'); c && c.focus(); }, 300);
@@ -16085,7 +16085,7 @@ function installer(os, fini) {
     ov = document.createElement('div'); ov.id = 'beta-inst'; ov.className = 'acc'; document.body.appendChild(ov); }
   const p = document.getElementById('beta-porte'); if (p) p.remove();
   document.documentElement.classList.add('acc-on'); finMinuteurs();
-  const tete = `<div class="bi-tete">LEGACY<small>BÊTA</small></div>`;
+  const tete = `<div class="bi-tete">LEGACY</div>`;   // (04/12) lancement : plus de « BÊTA » pour les athlètes
   const ici = `<button type="button" class="acc-lien" id="bi-ici">RESTER DANS LE NAVIGATEUR</button>`;
   if (fini) {
     const tel = `<div class="tel ${os} bi-fin" aria-hidden="true"><i class="${os === 'ios' ? 'ilot' : 'cam'}"></i><i class="sb">9:41</i>${I.TEL_ACCUEIL.replace('class="ecr accueil"', 'class="ecr accueil on"')}</div>`;
