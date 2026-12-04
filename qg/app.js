@@ -125,16 +125,35 @@ const caMois=(y,m)=>S.ventes.filter(v=>v.date.slice(0,7)===`${y}-${String(m+1).p
 // Anciens athlètes payés tous les mois (les nouvelles offres restent en une fois). reglages.mensuels = { id athlète : { m: €/mois, j: jour du mois, m2: nouveau montant, d2: 'AAAA-MM' à partir duquel m2 s'applique, paye: ['AAAA-MM', …] } }
 const MOIS=TODAY.slice(0,7);
 const mensuels=()=>S.reg.mensuels||{};
-const mensuelDe=a=>{const x=mensuels()[a.id];return x&&+x.m>0?x:null};
-const montantMois=(x,mo)=>x.m2&&x.d2&&mo>=x.d2?+x.m2:+x.m;
+// Paiement en plusieurs fois (qg-v41) : mensuels[id] = { plan:[montants], d0:'AAAA-MM' (1re échéance), j, mode, paye:[mois payés] } ; s'arrête tout seul quand tout est payé
+const moisPlus=(mo,n)=>{const [y,m]=mo.split('-').map(Number);const t=y*12+m-1+n;return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0')};
+const moisEcart=(a,b)=>{const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+m2-m1};
+const planMois=x=>x.plan.map((_,i)=>moisPlus(x.d0,i));
+const planNbPaye=x=>planMois(x).filter(mo=>(x.paye||[]).includes(mo)).length;
+const planReste=x=>x.plan.reduce((s,m,i)=>s+((x.paye||[]).includes(moisPlus(x.d0,i))?0:+m),0);
+const planDe=a=>{const x=a&&mensuels()[a.id];return x&&x.plan&&x.plan.length?x:null};
+const mensuelDe=a=>{const x=a&&mensuels()[a.id];if(!x)return null;if(x.plan)return x.plan.length&&planReste(x)>0?x:null;return +x.m>0?x:null};
+const montantMois=(x,mo)=>{if(x.plan){const i=moisEcart(x.d0,mo);return i>=0&&i<x.plan.length?+x.plan[i]:0}return x.m2&&x.d2&&mo>=x.d2?+x.m2:+x.m};
+// échéance à afficher : la 1re pas encore payée jusqu'à ce mois-ci, sinon celle de ce mois (payée), sinon la prochaine
+function echeance(x){
+  if(!x.plan)return {mo:MOIS,m:montantMois(x,MOIS),paye:(x.paye||[]).includes(MOIS)};
+  const ms=planMois(x),P=x.paye||[],i=ms.findIndex(mo=>!P.includes(mo)),ic=ms.indexOf(MOIS);
+  if(i>=0&&ms[i]<=MOIS)return {mo:ms[i],m:+x.plan[i],paye:false,n:i+1};
+  if(ic>=0)return {mo:MOIS,m:+x.plan[ic],paye:true,n:ic+1};
+  if(i>=0)return {mo:ms[i],m:+x.plan[i],paye:false,n:i+1};
+  return null;
+}
+// découpe un total en n paiements presque égaux (700 en 3 → 233, 234, 233)
+const decoupe=(tot,n)=>{const b=Math.floor(tot/n),r=tot-b*n,o=Array(n).fill(b);for(let k=0;k<r;k++)o[(Math.floor(n/2)+k)%n]++;return o};
+const lireMontants=t=>(t||'').split(/[;,+\s]+/).map(v=>+v).filter(v=>v>0);
 const nomMois=mo=>new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'long'});
 // Mensualités du mois en cours : payée, à venir, ou en retard
-const duMois=()=>S.athletes.map(a=>{const x=mensuelDe(a);if(!x)return null;const j=Math.min(28,Math.max(1,+x.j||1));const dt=MOIS+'-'+String(j).padStart(2,'0');return {a,x,dt,m:montantMois(x,MOIS),paye:(x.paye||[]).includes(MOIS)}}).filter(Boolean).sort((p,q)=>p.dt.localeCompare(q.dt));
+const duMois=()=>S.athletes.map(a=>{const x=mensuelDe(a);if(!x)return null;const e=echeance(x);if(!e)return null;const j=Math.min(28,Math.max(1,+x.j||1));const dt=e.mo+'-'+String(j).padStart(2,'0');return {a,x,dt,mo:e.mo,n:e.n,m:e.m,paye:e.paye}}).filter(Boolean).sort((p,q)=>p.dt.localeCompare(q.dt));
 const totMensuel=()=>S.athletes.reduce((s,a)=>{const x=mensuelDe(a);return s+(x?montantMois(x,MOIS):0)},0);
 function mensuelsBlock(seulDus){
   const L=duMois().filter(d=>!seulDus||(!d.paye&&diff(d.dt)<=3));
-  if(!L.length)return seulDus?'':'<p class="empty">Aucun athlète payé au mois. Touche le nom d\'un athlète pour le passer en mensuel.</p>';
-  return `<div class="lines">${L.map(d=>`<div class="line"><span class="l">${esc(d.a.prenom)}<small>${eur(d.m)} · ${nomMois(MOIS)} · le ${+d.dt.slice(8)}${d.x.m2&&d.x.d2>MOIS?` · puis ${eur(d.x.m2)} dès ${nomMois(d.x.d2)}`:''}</small></span><span class="r quick">${d.paye?'<span class="tag up">Reçu</span>':`<span class="tag ${diff(d.dt)<0?'bad':diff(d.dt)<=3?'warn':'neutral'}">${diff(d.dt)<0?'en retard':rel(d.dt)}</span><button class="btn sm primary" data-recu="${d.a.id}">Reçu</button>`}</span></div>`).join('')}</div>`;
+  if(!L.length)return seulDus?'':'<p class="empty">Aucun paiement en plusieurs fois ni athlète payé au mois.</p>';
+  return `<div class="lines">${L.map(d=>`<div class="line"><span class="l">${esc(d.a.prenom)}<small>${eur(d.m)}${d.x.plan?` · paiement ${d.n}/${d.x.plan.length}`:''} · ${nomMois(d.mo)} · le ${+d.dt.slice(8)}${d.x.plan?(()=>{const k=d.paye?d.n:d.n;const nx=k<d.x.plan.length?d.x.plan[k]:0;return d.paye&&nx?` · puis ${eur(nx)} en ${nomMois(moisPlus(d.x.d0,k))}`:` · reste ${eur(planReste(d.x))}`})():''}${d.x.m2&&d.x.d2>MOIS?` · puis ${eur(d.x.m2)} dès ${nomMois(d.x.d2)}`:''}</small></span><span class="r quick">${d.paye?'<span class="tag up">Reçu</span>':`<span class="tag ${diff(d.dt)<0?'bad':diff(d.dt)<=3?'warn':'neutral'}">${diff(d.dt)<0?'en retard':rel(d.dt)}</span><button class="btn sm primary" data-recu="${d.a.id}" data-mo="${d.mo}">Reçu</button>`}</span></div>`).join('')}</div>`;
 }
 const hist12=()=>{const out=[];for(let i=11;i>=0;i--){const x=new Date(T0.getFullYear(),T0.getMonth()-i,1);out.push({m:x.toLocaleDateString('fr-FR',{month:'short'}).replace('.',''),v:caMois(x.getFullYear(),x.getMonth())})}return out};
 const dayEv=dIso=>S.agenda.filter(e=>e.d===dIso).concat(ggDay(dIso)).sort((a,b)=>(a.h||'').localeCompare(b.h||''));
@@ -541,7 +560,7 @@ async function osAjouter(liste){
   for(const x of liste){const r=await ins('athletes',{prenom:x.prenom,offre:x.offre||null,prix:x.prix||0,debut:x.debut||null,fin:x.fin||null});S.athletes.push(r);l[r.id]=x.os}
   await setReg('os_liens',l);render();await osSync(true);
 }
-const offreTxt=a=>{const x=mensuelDe(a);return x?`${a.offre?esc(a.offre)+' · ':''}<span style="color:var(--green)">${eur(montantMois(x,MOIS))}/mois</span>`:esc(a.offre||'')};
+const offreTxt=a=>{const x=mensuelDe(a);if(x&&x.plan){const np=planNbPaye(x);return `${a.offre?esc(a.offre)+' · ':''}<span style="color:var(--green)">${np}/${x.plan.length} payé${np>1?'s':''} · reste ${eur(planReste(x))}</span>`}return x?`${a.offre?esc(a.offre)+' · ':''}<span style="color:var(--green)">${eur(montantMois(x,MOIS))}/mois</span>`:esc(a.offre||'')};
 // Athlètes : téléphone (fiche prospect d'origine, sinon noté dans reglages.ath_tel), records lus dans LEGACY OS, renouvellement en attente
 const athTel=a=>(S.reg.ath_tel||{})[a.id]||((S.prospects.find(p=>p.id===a.prospect_id)||{}).tel)||'';
 const athRec=a=>(S.reg.os_records||{})[a.id]||[];
@@ -553,7 +572,7 @@ function athActs(a,court){
 }
 function vAth(){
   const rows=[...S.athletes].sort((a,b)=>(a.fin||'9').localeCompare(b.fin||'9'));
-  return `<div class="kpis"><div class="kpi"><span class="lab">Athlètes coachés</span><span class="val">${num(S.athletes.length)}</span></div><div class="kpi"><span class="lab">Fin d'offre sous 14 j<span class="tag warn">à renouveler</span></span><span class="val">${num(S.athletes.filter(a=>a.fin&&diff(a.fin)<=14).length)}</span></div><div class="kpi"><span class="lab">Sans séance depuis 5 j<span class="tag bad">à relancer</span></span><span class="val">${num(S.athletes.filter(a=>a.derniere_seance&&diff(a.derniere_seance)<=-5).length)}</span>${OS.code?'':'<span class="sub">relie LEGACY OS dans Réglages</span>'}</div><div class="kpi"><span class="lab">Valeur des offres en cours</span><span class="val">${num(S.athletes.reduce((s,a)=>s+(mensuelDe(a)?0:(a.prix||0)),0),' €')}</span>${totMensuel()?`<span class="sub">+ ${eur(totMensuel())} par mois (mensuels)</span>`:''}</div></div>
+  return `<div class="kpis"><div class="kpi"><span class="lab">Athlètes coachés</span><span class="val">${num(S.athletes.length)}</span></div><div class="kpi"><span class="lab">Fin d'offre sous 14 j<span class="tag warn">à renouveler</span></span><span class="val">${num(S.athletes.filter(a=>a.fin&&diff(a.fin)<=14).length)}</span></div><div class="kpi"><span class="lab">Sans séance depuis 5 j<span class="tag bad">à relancer</span></span><span class="val">${num(S.athletes.filter(a=>a.derniere_seance&&diff(a.derniere_seance)<=-5).length)}</span>${OS.code?'':'<span class="sub">relie LEGACY OS dans Réglages</span>'}</div><div class="kpi"><span class="lab">Valeur des offres en cours</span><span class="val">${num(S.athletes.reduce((s,a)=>s+(mensuelDe(a)&&!planDe(a)?0:(a.prix||0)),0),' €')}</span>${totMensuel()?`<span class="sub">+ ${eur(totMensuel())} par mois (mensuels)</span>`:''}</div></div>
   <section class="block"><div class="bh"><h2 class="t">Athlètes</h2><span class="sub">${OS.code?'LEGACY OS · '+(OS.busy?'lecture…':OS.t?'lu '+relT(OS.t):'pas encore lu'):''}</span><span class="right quick">${OS.code?`<button class="btn sm" data-ossync ${OS.busy?'disabled':''}>Actualiser</button>`:''}<button class="btn sm" data-addath>+ Athlète</button></span></div>
   <div class="tw"><table><thead><tr><th>Athlète</th><th>Offre</th><th>Fin</th><th class="r">Reste</th><th>Dernière séance</th><th>Records (1RM estimé · progression)</th><th></th></tr></thead><tbody>${rows.map(a=>{const r=a.fin?diff(a.fin):null,s=a.derniere_seance?diff(a.derniere_seance):null;return `<tr><td><span class="who"><span class="av g">${ini(a.prenom)}</span><button class="name" data-editath="${a.id}" title="Modifier">${esc(a.prenom)}</button></span></td><td>${offreTxt(a)}</td><td class="num date">${a.fin?fmtS(a.fin):'—'}</td><td class="r">${r===null?'—':`<span class="tag ${r<=7?'bad':r<=14?'warn':'up'}">${r} j</span>`}</td><td style="color:${s!==null&&s<=-5?'var(--red)':'var(--muted)'}">${a.derniere_seance?rel(a.derniere_seance):'—'} ${osCell(a)}</td><td class="recs">${recTxt(a)||'<span style="color:var(--dim)">—</span>'}</td><td class="r"><span class="quick" style="justify-content:flex-end">${athActs(a)}</span></td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Aucun athlète pour l\'instant.</td></tr>'}</tbody></table></div>
   <div class="mlist">${rows.map(a=>`<div class="mrow"><button class="t" data-editath="${a.id}">${esc(a.prenom)}</button><span class="e">${a.fin?`<span class="tag ${diff(a.fin)<=7?'bad':diff(a.fin)<=14?'warn':'up'}">J-${diff(a.fin)}</span>`:''}</span><span class="s">${offreTxt(a)||'offre à préciser'} · séance ${a.derniere_seance?rel(a.derniere_seance):'—'}</span><span class="p quick">${osCell(a,1)}${athActs(a,1)}</span></div>`).join('')||'<p class="empty">Aucun athlète pour l\'instant.</p>'}</div>${osImport()}</section>`;
@@ -766,7 +785,24 @@ async function reprise(p){
   await addNote(p,`« À recontacter » → « ${etapeT(k)} » : on reprend le contact.`);
   toast(`${prenom(p.prenom)} → ${etapeT(k)} · relance aujourd'hui`);render();openSheet(p.id);
 }
-async function moveTo(p,k,mode,raison){
+function openSigne(p){
+  const tot=+p.montant||0,jour=Math.min(28,+TODAY.slice(8));
+  formSheet('Signé · '+prenom(p.prenom),[
+    {k:'n',l:'Il paie en',type:'select',v:'1',opts:[1,2,3,4,5,6].map(n=>({v:String(n),t:n===1?'une fois':n+' fois'}))},
+    {k:'pl',l:'Montant de chaque paiement (€)',v:String(tot),req:true},
+    {k:'j',l:'Jour du paiement chaque mois',type:'number',v:String(jour)},
+    {k:'mode',l:'Comment il paie',type:'select',v:'virement',opts:[['virement','Virement'],['lydia','Lydia'],['especes','Espèces'],['carte','Carte']].map(([v,t])=>({v,t}))},
+    {k:'recu',l:'Le 1er paiement est déjà sur ton compte ?',type:'select',v:'oui',opts:[{v:'oui',t:'Oui, reçu'},{v:'non',t:'Pas encore, il arrive'}]}
+  ],'Signé',async g=>{
+    const n=+g.n||1,pl=lireMontants(g.pl);
+    if(pl.length!==n){toast(n===1?'Écris le montant payé':`Écris ${n} montants séparés par des virgules`);return}
+    await moveTo(p,'gagne',g.mode,null,{plan:pl,j:Math.min(28,Math.max(1,+g.j||jour)),recu:g.recu==='oui'});
+  },`<p class="sub" style="margin:2px 0 0">${eur(tot)} au total · Stripe : bouton « Paiement reçu »</p>`);
+  const sel=$('g-n'),pl=$('g-pl'),fj=$('g-j').closest('.field');
+  const maj=()=>{const n=+sel.value;pl.value=decoupe(tot,n).join(', ');fj.hidden=n<2;$('g-recu').previousElementSibling.textContent=n<2?'Le paiement est déjà sur ton compte ?':'Le 1er paiement est déjà sur ton compte ?'};
+  sel.addEventListener('change',maj);maj();
+}
+async function moveTo(p,k,mode,raison,pay){
   const from=p.etape;
   const patch={etape:k,chance:BASE[k]};
   if(k==='gagne'){patch.next_date=null;patch.action='';patch.paye=true;patch.contrat_signe=true}
@@ -775,10 +811,17 @@ async function moveTo(p,k,mode,raison){
   else{patch.action=NEXT[k];patch.next_date=p.next_date&&diff(p.next_date)>=0?p.next_date:iso(d(k==='r1'?1:2))}
   await upd('prospects',p.id,patch,p);await addNote(p,`« ${etapeT(from)} » → « ${etapeT(k)} »${raison?' · raison : '+raison:''}`);
   if(k==='gagne'){
+    const plan=pay&&(pay.plan.length>1||!pay.recu)?pay:null,tot=pay?pay.plan.reduce((s,v)=>s+v,0):p.montant;
+    if(pay&&tot!==p.montant)await upd('prospects',p.id,{montant:tot},p);
+    if(pay&&!pay.recu&&pay.plan.length<2)await upd('prospects',p.id,{paye:false},p);
     const o=S.offres.find(x=>x.nom===p.offre)||S.offres.find(x=>x.prix===p.montant)||{nom:p.offre||'Coaching',prix:p.montant,jours:91};
-    const v=await ins('ventes',{date:TODAY,prenom:p.prenom,offre:o.nom,montant:p.montant,mode:mode||'virement',facture:false,prospect_id:p.id});S.ventes.unshift(v);
+    if(!plan){const v=await ins('ventes',{date:TODAY,prenom:p.prenom,offre:o.nom,montant:p.montant,mode:mode||'virement',facture:false,prospect_id:p.id});S.ventes.unshift(v)}
     const a=await ins('athletes',{prenom:p.prenom,offre:o.nom,prix:p.montant,debut:TODAY,fin:iso(d(o.jours||91)),derniere_seance:null,prospect_id:p.id});S.athletes.push(a);
-    closeSheet();flash(p);render();countUp();setTimeout(()=>toast(mode==='stripe'?`${p.prenom} signé · ${eur(p.montant)} payé par Stripe`:`${p.prenom} signé · ${eur(p.montant)} · note le mode de paiement dans Ventes`),reduced?700:1800);return;
+    if(plan){const n=plan.plan.length,x={m:plan.plan[0],j:plan.j,plan:plan.plan,d0:MOIS,mode:mode||'virement',paye:[]};
+      if(plan.recu){const v=await ins('ventes',{date:TODAY,prenom:p.prenom,offre:`Paiement 1/${n} · ${o.nom}`,montant:plan.plan[0],mode:mode||'virement',facture:false,prospect_id:p.id});S.ventes.unshift(v);x.paye=[MOIS]}
+      await setReg('mensuels',{...mensuels(),[a.id]:x});
+      await addNote(p,n>1?`Paiement en ${n} fois : ${plan.plan.map(v=>eur(v)).join(' + ')}, le ${plan.j} de chaque mois${plan.recu?' · 1er reçu':''}.`:`Paiement de ${eur(plan.plan[0])} pas encore reçu.`)}
+    closeSheet();flash(p);render();countUp();setTimeout(()=>toast(mode==='stripe'?`${p.prenom} signé · ${eur(p.montant)} payé par Stripe`:plan?`${p.prenom} signé · ${plan.plan.length>1?plan.plan.length+' paiements suivis':'paiement attendu'} dans Athlètes → Mensualités`:`${p.prenom} signé · ${eur(p.montant)} reçu`),reduced?700:1800);return;
   }
   toast(k==='perdu'?`${p.prenom} classé perdu`:`${p.prenom} → ${etapeT(k)}`);render();openSheet(p.id);
 }
@@ -826,10 +869,10 @@ function piedFiche(p){
     case 'nouveau':case 'contacte':return B('data-move="r1p"','R1 proposé',1)+cote;
     case 'r1p':return B('data-slots','Caler le R1',1)+cote;
     case 'r1':return B('data-rdvfait','R1 fait',1)+B('data-lapin','Pas venu')+cote;
-    case 'r1f':return B('data-move="r2p"','R2 proposé',1)+B('data-move="gagne"','Signé dès le R1')+cote;
+    case 'r1f':return B('data-move="r2p"','R2 proposé',1)+B('data-move="gagne"','Signé dès le R1…')+cote;
     case 'r2p':return B('data-slots','Caler le R2',1)+cote;
     case 'r2c':return B('data-rdvfait','R2 fait',1)+B('data-lapin','Pas venu')+cote;
-    case 'r2':return B('data-move="gagne"','Signé et payé',1)+B('data-nonsigne','Non signé…');
+    case 'r2':return B('data-move="gagne"','Signé…',1)+B('data-nonsigne','Non signé…');
   }
   return cote;
 }
@@ -1303,9 +1346,9 @@ document.addEventListener('click',async e=>{
   if(t.hasAttribute('data-osimportall')){const m=osManquants();t.disabled=true;t.textContent='Ajout…';await osAjouter(m.map(x=>({prenom:x.prenom,os:x.prenom})));toast(m.length+' athlète'+(m.length>1?'s':'')+' ajouté'+(m.length>1?'s':'')+' depuis LEGACY OS');return}
   if(t.dataset.osimport!==undefined){const nm=t.dataset.osimport;formSheet('Ajouter '+nm,[{k:'prenom',l:'Prénom et nom',req:true,v:nm},{k:'offre',l:'Offre',type:'select',v:'',opts:[{v:'',t:'À préciser plus tard'}].concat(S.offres.map(o=>({v:o.id,t:o.nom+' · '+eur(o.prix)})))},{k:'debut',l:'Début de son offre',type:'date',v:''},{k:'fin',l:'Fin (vide = calculée avec l’offre)',type:'date',v:''}],'Ajouter',async g=>{const o=S.offres.find(x=>x.id===g.offre);const fin=g.fin||(o&&g.debut?iso(new Date(new Date(g.debut+'T12:00:00').getTime()+(o.jours||91)*DAY)):null);closeSheet();await osAjouter([{prenom:g.prenom,os:nm,offre:o?o.nom:null,prix:o?o.prix:0,debut:g.debut||null,fin}]);toast(prenom(g.prenom)+' ajouté')});return}
   if(t.dataset.delath!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const id=t.dataset.delath,a=S.athletes.find(x=>x.id===id);await del('athletes',id);S.athletes=S.athletes.filter(x=>x.id!==id);if(Object.prototype.hasOwnProperty.call(osLiens(),id)){const l={...osLiens()};delete l[id];await setReg('os_liens',l)}render();toast((a?prenom(a.prenom):'Athlète')+' supprimé');return}
-  if(t.dataset.delvente!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const id=t.dataset.delvente,v=S.ventes.find(x=>x.id===id);await del('ventes',id);S.ventes=S.ventes.filter(x=>x.id!==id);const mo=v&&/^Mensualité/.test(v.offre||'')?v.date.slice(0,7):null;if(mo){const M={...mensuels()};const a=S.athletes.find(x=>x.prenom===v.prenom);if(a&&M[a.id]&&(M[a.id].paye||[]).includes(mo)){M[a.id]={...M[a.id],paye:M[a.id].paye.filter(x=>x!==mo)};await setReg('mensuels',M)}}render();toast('Paiement supprimé'+(v?' · '+eur(v.montant):''));return}
-  if(t.dataset.recu!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.recu),x=mensuelDe(a);if(!x)return;t.disabled=true;const v=await ins('ventes',{date:TODAY,prenom:a.prenom,offre:'Mensualité · '+nomMois(MOIS),montant:montantMois(x,MOIS),mode:'virement',facture:false});S.ventes.unshift(v);await setReg('mensuels',{...mensuels(),[a.id]:{...x,paye:[...new Set([...(x.paye||[]),MOIS])].slice(-24)}});render();toast(prenom(a.prenom)+' · '+eur(montantMois(x,MOIS))+' reçu');return}
-  if(t.dataset.editath!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.editath);const mx=mensuels()[a.id]||{};const op=S.offres.map(o=>({v:o.nom,t:o.nom+' · '+eur(o.prix)}));if(a.offre&&!op.some(o=>o.v===a.offre))op.unshift({v:a.offre,t:a.offre});op.unshift({v:'',t:'Ancienne offre / aucune'});formSheet('Modifier '+prenom(a.prenom),[{k:'prenom',l:'Prénom et nom',req:true,v:a.prenom},{k:'offre',l:'Offre',type:'select',v:a.offre||'',opts:op},{k:'debut',l:'Début',type:'date',v:a.debut||''},{k:'fin',l:'Fin',type:'date',v:a.fin||''},{k:'mm',l:'Payé tous les mois (€ par mois · vide = en une fois)',type:'number',v:String(mx.m||'')},{k:'mj',l:'Jour du paiement dans le mois',type:'number',v:String(mx.j||1)},{k:'m2',l:'Le montant change ? Nouveau montant par mois',type:'number',v:String(mx.m2||'')},{k:'d2',l:'À partir du mois de',type:'month',v:mx.d2||''}],'Enregistrer',async g=>{const patch={prenom:g.prenom,offre:g.offre||null,debut:g.debut||null,fin:g.fin||null};const o=S.offres.find(x=>x.nom===g.offre);if(o&&g.offre!==a.offre)patch.prix=o.prix;await upd('athletes',a.id,patch,a);const M={...mensuels()};if(+g.mm>0)M[a.id]={...mx,m:+g.mm,j:Math.min(28,Math.max(1,+g.mj||1)),m2:+g.m2>0?+g.m2:null,d2:+g.m2>0&&g.d2?g.d2:null};else delete M[a.id];if(JSON.stringify(M)!==JSON.stringify(mensuels()))await setReg('mensuels',M);closeSheet();render();toast('Athlète modifié')});return}
+  if(t.dataset.delvente!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const id=t.dataset.delvente,v=S.ventes.find(x=>x.id===id);await del('ventes',id);S.ventes=S.ventes.filter(x=>x.id!==id);const a0=v&&S.athletes.find(x=>x.prenom===v.prenom),pe=v&&/^Paiement (\d+)\//.exec(v.offre||''),px=pe&&planDe(a0);const mo=px?moisPlus(px.d0,+pe[1]-1):v&&/^Mensualité/.test(v.offre||'')?v.date.slice(0,7):null;if(mo){const M={...mensuels()};const a=a0;if(a&&M[a.id]&&(M[a.id].paye||[]).includes(mo)){M[a.id]={...M[a.id],paye:M[a.id].paye.filter(x=>x!==mo)};await setReg('mensuels',M)}}render();toast('Paiement supprimé'+(v?' · '+eur(v.montant):''));return}
+  if(t.dataset.recu!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.recu),x=mensuelDe(a);if(!x)return;t.disabled=true;const mo=t.dataset.mo||MOIS,m=montantMois(x,mo),n=x.plan?moisEcart(x.d0,mo)+1:0;const v=await ins('ventes',{date:TODAY,prenom:a.prenom,offre:x.plan?`Paiement ${n}/${x.plan.length} · ${a.offre||'Coaching'}`:'Mensualité · '+nomMois(mo),montant:m,mode:x.mode||'virement',facture:false,prospect_id:a.prospect_id||null});S.ventes.unshift(v);const nx={...x,paye:[...new Set([...(x.paye||[]),mo])].slice(-24)};await setReg('mensuels',{...mensuels(),[a.id]:nx});render();toast(prenom(a.prenom)+' · '+eur(m)+' reçu'+(x.plan?(planReste(nx)>0?' · reste '+eur(planReste(nx)):' · tout est payé'):''));return}
+  if(t.dataset.editath!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.editath);const mx=mensuels()[a.id]||{};const op=S.offres.map(o=>({v:o.nom,t:o.nom+' · '+eur(o.prix)}));if(a.offre&&!op.some(o=>o.v===a.offre))op.unshift({v:a.offre,t:a.offre});op.unshift({v:'',t:'Ancienne offre / aucune'});formSheet('Modifier '+prenom(a.prenom),[{k:'prenom',l:'Prénom et nom',req:true,v:a.prenom},{k:'offre',l:'Offre',type:'select',v:a.offre||'',opts:op},{k:'debut',l:'Début',type:'date',v:a.debut||''},{k:'fin',l:'Fin',type:'date',v:a.fin||''},{k:'pl',l:'Paiement en plusieurs fois : montants (€, séparés par des virgules)',v:mx.plan?mx.plan.join(', '):'',ph:'233, 234, 233'},{k:'d0',l:'Mois du 1er paiement',type:'month',v:mx.d0||MOIS},{k:'mm',l:'Ou payé tous les mois sans fin (€ par mois · vide = en une fois)',type:'number',v:mx.plan?'':String(mx.m||'')},{k:'mj',l:'Jour du paiement dans le mois',type:'number',v:String(mx.j||1)},{k:'m2',l:'Le montant change ? Nouveau montant par mois',type:'number',v:String(mx.m2||'')},{k:'d2',l:'À partir du mois de',type:'month',v:mx.d2||''}],'Enregistrer',async g=>{const patch={prenom:g.prenom,offre:g.offre||null,debut:g.debut||null,fin:g.fin||null};const o=S.offres.find(x=>x.nom===g.offre);if(o&&g.offre!==a.offre)patch.prix=o.prix;await upd('athletes',a.id,patch,a);const M={...mensuels()};const pl=lireMontants(g.pl);if(pl.length)M[a.id]={m:pl[0],j:Math.min(28,Math.max(1,+g.mj||1)),plan:pl,d0:g.d0||MOIS,mode:mx.mode||'virement',paye:mx.paye||[]};else if(+g.mm>0)M[a.id]={...mx,plan:undefined,d0:undefined,m:+g.mm,j:Math.min(28,Math.max(1,+g.mj||1)),m2:+g.m2>0?+g.m2:null,d2:+g.m2>0&&g.d2?g.d2:null};else delete M[a.id];if(JSON.stringify(M)!==JSON.stringify(mensuels()))await setReg('mensuels',M);closeSheet();render();toast('Athlète modifié')});return}
   if(t.dataset.seance!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.seance);await upd('athletes',a.id,{derniere_seance:TODAY},a);render();toast('Séance notée');return}
   if(t.dataset.renew!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.renew);const o0=S.offres.find(x=>x.nom===a.offre)||S.offres[0]||{};formSheet('Renouveler '+prenom(a.prenom),[{k:'of',l:'Offre',type:'select',v:o0.id,opts:S.offres.map(o=>({v:o.id,t:o.nom+' · '+eur(o.prix)}))},{k:'prix',l:'Prix (€, en une fois)',type:'number',req:true,v:String(o0.prix||a.prix||'')},{k:'tel',l:'Son WhatsApp',type:'tel',v:athTel(a)}],'Créer le lien et l\'envoyer',async g=>{
     const o=S.offres.find(x=>x.id===g.of)||o0,prix=+g.prix||o.prix;const b=sheet.querySelector('[form=gform]');b.disabled=true;b.textContent='Création…';
@@ -1379,6 +1422,7 @@ document.addEventListener('click',async e=>{
   if(t.hasAttribute('data-rdvfait')){await rdvFait(p);return}
   if(t.hasAttribute('data-lapin')){await lapin(p);return}
   if(t.dataset.move==='contacte'&&!p.lm_envoye&&p.source!=='prepa'){await lmSent(p);return}
+  if(t.dataset.move==='gagne'){openSigne(p);return}
   if(t.dataset.move){await moveTo(p,t.dataset.move);return}
   if(t.hasAttribute('data-back')){await moveBack(p);return}
   if(t.hasAttribute('data-perdu')){openPerdu(p);return}
@@ -1485,7 +1529,7 @@ const contratDe=p=>(S.contrats||[]).find(c=>c.prospect_id===p.id);
 const lienOffre=id=>`${C.site}/offre/?c=${id}`;
 function recapCell(p){
   const c=contratDe(p);
-  if(p.etape==='gagne')return '<span class="tag up">Signé · payé</span>';
+  if(p.etape==='gagne'){const a=S.athletes.find(x=>x.prospect_id===p.id),x=planDe(a);return x&&planReste(x)>0?`<span class="tag warn">Signé · ${planNbPaye(x)}/${x.plan.length} payé${planNbPaye(x)>1?'s':''}</span>`:'<span class="tag up">Signé · payé</span>'}
   if(c)return `<span class="quick">${c.signe_le?`<span class="tag up">Signé ${fmtS(c.signe_le.slice(0,10))}</span>`:`<span class="tag warn">Envoyé ${fmtS(c.created_at.slice(0,10))} · pas encore signé</span>`}<a class="btn sm" href="${lienOffre(c.id)}" target="_blank" rel="noopener">Voir</a>${c.signe_le?'':`<button class="btn sm" data-contratre="${c.id}">Renvoyer</button>`}</span>`;
   if(!p.offre_prete)return '<span style="color:var(--dim)">après le R2</span>';
   return S.contratsOk?'<button class="btn sm primary" data-contrat>Envoyer récap + contrat</button>':(p.recap_envoye?'<span class="tag warn">Envoyés · en attente</span>':'<button class="btn sm" data-sent>Marquer envoyés</button>');
