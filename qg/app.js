@@ -49,7 +49,7 @@ async function del(table,id){await q(T(table).delete().eq('id',id))}
 async function setReg(cle,valeur){await q(T('reglages').upsert({cle,valeur}));S.reg[cle]=valeur}
 
 async function loadAll(){
-  const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co]=await Promise.all([
+  const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co,pf]=await Promise.all([
     q(T('prospects').select('*').order('created_at',{ascending:false})),
     q(T('notes').select('*').order('created_at',{ascending:false})),
     q(T('ig_comptes').select('*').order('created_at',{ascending:true})),
@@ -60,13 +60,14 @@ async function loadAll(){
     q(T('athletes').select('*').order('fin',{ascending:true})),
     q(T('ventes').select('*').order('date',{ascending:false})),
     q(T('agenda').select('*')),
-    q(T('reglages').select('*').neq('cle','transfos')),   // les photos de transfos sont chargées à part (lourdes)
+    q(T('reglages').select('*').not('cle','in','(transfos,ig_profils)')),   // les photos de transfos sont chargées à part (lourdes), les profils IG aussi
     q(T('offres').select('*').order('ordre')),
     q(T('messages_types').select('*').order('ordre')),
     T('liens').select('*').order('created_at').then(r=>r.error?[]:r.data||[]),
     T('contrats').select('id,prospect_id,created_at,signe_le,signe_nom,prix').order('created_at',{ascending:false}).then(r=>r.error?null:r.data||[]),
+    T('reglages').select('valeur').eq('cle','ig_profils').then(r=>r.error||!r.data||!r.data[0]?{}:r.data[0].valeur||{}),
   ]);
-  S.liens=li;S.contrats=co||[];S.contratsOk=co!==null;
+  S.liens=li;S.contrats=co||[];S.contratsOk=co!==null;S.prof=pf||{};
   S.prospects=pr; S.notes={}; no.forEach(n=>{(S.notes[n.prospect_id]=S.notes[n.prospect_id]||[]).push({d:n.created_at.slice(0,10),t:n.texte,id:n.id})});
   S.ig=ig; S.dm={}; dm.forEach(x=>S.dm[x.jour]=x.nb);
   S.videos=vi; S.clics={}; cl.forEach(c=>S.clics[c.slug]=(S.clics[c.slug]||0)+1);
@@ -252,18 +253,6 @@ function vDash(){
     <div class="kpi"><span class="lab">${ICON.links}Nouveaux prospects · 7 j<span class="tag up">+${leads7}</span></span><span class="val">${num(leads7)}</span></div>
     <div class="kpi"><span class="lab">${ICON.prosp}Relances en retard<span class="tag ${todo.length?'bad':'up'}">${todo.length?'à faire':'à jour'}</span></span><span class="val">${num(todo.length)}</span><span class="sub">${g} signé${g>1?'s':''} sur ${g+l} décision${g+l>1?'s':''}${g+l?' · '+Math.round(g/(g+l)*100)+' %':''}</span></div>
   </div>
-  ${semBlock()}
-  <div class="split first">
-    <section class="block"><div class="bh"><h2>Aujourd'hui</h2><span class="sub">${T0.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</span><span class="right"><a class="btn sm" href="#prospection">Prospecter</a><a class="btn sm" href="#agenda">Agenda</a><button class="btn sm" data-newvideo>+ Idée</button></span></div>
-      ${todayBlock()}
-      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev ${e.k}"><span class="h">${e.h||'—'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
-    </section>
-    <section class="block"><div class="bh"><h2>À relancer</h2><span class="right"><a class="btn sm" href="#crm">Tout le CRM</a></span></div>
-      <div class="lines">${todo.length?todo.slice(0,REL_N).map(relLine).join('')+(todo.length>REL_N?`<details class="plus" data-rel ${REL_OPEN?'open':''}><summary><span class="o">Voir les ${todo.length-REL_N} autres</span><span class="c">Réduire</span></summary>${todo.slice(REL_N).map(relLine).join('')}</details>`:''):'<p class="empty">Rien en retard.</p>'}</div>
-      <div class="bh" style="margin-top:18px"><h2>Renouvellements</h2><span class="right"><a class="btn sm" href="#athletes">Athlètes</a></span></div>
-      <div class="lines">${renouv.length?renouv.map(a=>`<div class="line"><span class="l">${esc(a.prenom)}<small>${esc(a.offre||'')} · fin le ${fmtS(a.fin)}</small></span><span class="r quick">${RENOUV()[a.id]?'<span class="tag neutral">lien envoyé</span>':''}<span class="tag ${diff(a.fin)<=7?'bad':'warn'}">J-${diff(a.fin)}</span></span></div>`).join(''):'<p class="empty">Rien dans les 14 jours.</p>'}</div>${(()=>{const h=mensuelsBlock(true);return h?`<div class="bh" style="margin-top:18px"><h2>Mensualités à encaisser</h2><span class="right"><a class="btn sm" href="#ventes">Ventes</a></span></div>`+h:''})()}
-    </section>
-  </div>
   <div class="split">
     <section class="block"><div class="bh"><h2>Chiffre d'affaires</h2><span class="right"><span class="badge plain">12 mois</span></span></div>
       <div class="bignum">${num(vals.reduce((a,b)=>a+b,0),' €')}</div>
@@ -274,6 +263,18 @@ function vDash(){
       <div class="lines" style="margin-top:14px">${srcs.map(s=>`<div class="line"><span class="l">${SRC[s.k].t}</span><span class="r num">${s.n} · ${s.w} signé${s.w>1?'s':''}</span><span class="meter"><i class="${s.k===srcs[0].k?'hot':''}" style="width:${s.n/smax*100}%"></i></span></div>`).join('')}</div>
       <div class="bh" style="margin-top:18px"><h2>Vidéos qui ramènent le plus</h2><span class="right"><a class="btn sm" href="#videos">Vidéos</a></span></div>
       <div class="lines">${pub.length?pub.map(v=>`<div class="line"><span class="l" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.titre)}</span><span class="r num">${v.ins} inscrit${v.ins>1?'s':''}${v.clics?' · '+Math.round(v.ins/v.clics*100)+' %':''}</span></div>`).join(''):'<p class="empty">Aucune vidéo publiée avec un lien.</p>'}</div>
+    </section>
+  </div>
+  ${semBlock()}
+  <div class="split first">
+    <section class="block"><div class="bh"><h2>Aujourd'hui</h2><span class="sub">${T0.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</span><span class="right"><a class="btn sm" href="#prospection">Prospecter</a><a class="btn sm" href="#agenda">Agenda</a><button class="btn sm" data-newvideo>+ Idée</button></span></div>
+      ${todayBlock()}
+      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev ${e.k}"><span class="h">${e.h||'—'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
+    </section>
+    <section class="block"><div class="bh"><h2>À relancer</h2><span class="right"><a class="btn sm" href="#crm">Tout le CRM</a></span></div>
+      <div class="lines">${todo.length?todo.slice(0,REL_N).map(relLine).join('')+(todo.length>REL_N?`<details class="plus" data-rel ${REL_OPEN?'open':''}><summary><span class="o">Voir les ${todo.length-REL_N} autres</span><span class="c">Réduire</span></summary>${todo.slice(REL_N).map(relLine).join('')}</details>`:''):'<p class="empty">Rien en retard.</p>'}</div>
+      <div class="bh" style="margin-top:18px"><h2>Renouvellements</h2><span class="right"><a class="btn sm" href="#athletes">Athlètes</a></span></div>
+      <div class="lines">${renouv.length?renouv.map(a=>`<div class="line"><span class="l">${esc(a.prenom)}<small>${esc(a.offre||'')} · fin le ${fmtS(a.fin)}</small></span><span class="r quick">${RENOUV()[a.id]?'<span class="tag neutral">lien envoyé</span>':''}<span class="tag ${diff(a.fin)<=7?'bad':'warn'}">J-${diff(a.fin)}</span></span></div>`).join(''):'<p class="empty">Rien dans les 14 jours.</p>'}</div>${(()=>{const h=mensuelsBlock(true);return h?`<div class="bh" style="margin-top:18px"><h2>Mensualités à encaisser</h2><span class="right"><a class="btn sm" href="#ventes">Ventes</a></span></div>`+h:''})()}
     </section>
   </div>
   <section class="block"><div class="bh"><h2 class="t">Prospects chauds</h2><span class="badge plain">${open_().length}</span><span class="right"><a class="btn sm" href="#crm">Voir le CRM</a><button class="btn sm primary" data-add>+ Nouveau prospect</button></span></div>
@@ -324,6 +325,27 @@ function raisonsHTML(){
   const R=Object.entries(c).sort((a,b)=>b[1]-a[1]),mx=R[0][1];
   return `<div class="lines" style="margin:0 0 18px;max-width:520px">${R.map(([r,n],i)=>`<div class="line"><span class="l">${esc(r)}</span><span class="r num">${n} · ${Math.round(n/L.length*100)} %</span><span class="meter loss"><i class="${i?'':'hot'}" style="width:${n/mx*100}%"></i></span></div>`).join('')}</div>`;
 }
+// Profil Instagram relevé par Claude à la récolte (reglages.ig_profils = { id compte : { n: nom, b: bio, a: abonnés, p: photo en data:image } })
+const PROF=x=>(S.prof||{})[x.id]||{};
+const photoOk=u=>typeof u==='string'&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u);
+// « ⭐ PRIORITÉ · Commente chez @x : « texte » » → priorité, d'où il vient, ce qu'il a écrit
+const provOf=x=>{let t=String(x.provenance||'').trim();const prio=/^⭐\s*PRIORIT[ÉE]\s*·\s*/i.test(t);t=t.replace(/^⭐\s*PRIORIT[ÉE]\s*·\s*/i,'');const m=t.match(/^([^«:]*?)\s*:\s*«\s*([\s\S]*?)\s*»?\s*$/);return {prio,src:m?m[1].trim():t,quote:m?m[2].trim():''}};
+const abo=n=>n==null||n===''?'':(+n>=1e4?(Math.round(+n/100)/10).toLocaleString('fr-FR')+' k':(+n).toLocaleString('fr-FR'))+' abonné'+(+n>1?'s':'');
+function igFiche(x){
+  const f=PROF(x),v=provOf(x),env=!x.fait&&IGENV()[x.id],reel=IGREEL()[x.id];
+  const ph=photoOk(f.p)?`<img class="igph" src="${f.p}" alt="" loading="lazy" decoding="async">`:`<span class="igph none" aria-hidden="true">${esc(ini(f.n||x.handle))}</span>`;
+  const meta=[f.n?esc(f.n):'',abo(f.a)].filter(Boolean).join(' · ');
+  return `<article class="igf${x.fait?' done':''}${env?' env':''}">
+    <a class="igpl" href="${igUrl(x.handle)}" target="_blank" rel="noopener" aria-label="Ouvrir @${esc(x.handle)} sur Instagram">${ph}</a>
+    <div class="igb">
+      <div class="igh"><a class="h" href="${igUrl(x.handle)}" target="_blank" rel="noopener">@${esc(x.handle)}</a>${v.prio?'<span class="tag bad">priorité</span>':x.chaud?'<span class="tag bad">chaud</span>':'<span class="tag neutral">tiède</span>'}${x.fait?'<span class="tag up">contacté</span>':''}</div>
+      ${meta?`<div class="igm">${meta}</div>`:''}
+      ${f.b?`<p class="igbio">${esc(f.b)}</p>`:`<p class="igbio vide">${f.n||f.a!=null?'Pas de bio.':'Profil pas encore relevé.'}</p>`}
+      <p class="igsrc">${esc(v.src||'')}${reel?' · « '+esc(videoT(reel))+' »':''}</p>
+      ${v.quote?`<blockquote class="igq">« ${esc(v.quote)} »</blockquote>`:''}
+      <div class="igact">${!x.fait?`<button class="btn sm ${env?'primary':''}" data-igenv="${x.id}" title="Claude lui envoie le message sur Instagram, puis coche la case s'il est bien parti">${env?'✓ À envoyer':'Envoyer'}</button>`:''}<a class="btn sm" href="${igUrl(x.handle)}" target="_blank" rel="noopener" aria-label="Voir le profil sur Instagram" title="Voir le profil sur Instagram">${ICON.ig}</a><button class="btn sm" data-igprospect="${x.id}" title="En faire un prospect">→ CRM</button><button class="btn sm" data-igdel="${x.id}" aria-label="Retirer de la liste" title="Retirer de la liste">✕</button><button class="btn sm igok ${x.fait?'on':''}" data-ig="${x.id}" title="${x.fait?'Annuler':'Je lui ai écrit moi-même'}">${x.fait?'✓ Contacté':'Fait'}</button></div>
+    </div></article>`;
+}
 function vProsp(){
   const rest=S.ig.filter(x=>!x.fait).length;
   const w7=k=>diff(k)>-7;
@@ -332,22 +354,17 @@ function vProsp(){
   const num7=S.prospects.filter(p=>p.source==='ig'&&w7(p.created_at.slice(0,10))).length;
   const app7=S.agenda.filter(e=>e.k==='meet'&&w7(e.d)&&diff(e.d)<=0).length;
   const stats=[{t:'DM envoyés',n:dm7},{t:'Réponses',n:rep7},{t:'Numéros',n:num7},{t:'Appels',n:app7}];
+  // à contacter (priorités d'abord, dans l'ordre de la récolte), puis ceux cochés aujourd'hui, grisés
   const todoList=S.ig.filter(x=>!x.fait).concat(S.ig.filter(x=>x.fait&&x.fait_le===TODAY));
-  // contactés les jours d'avant, pas encore passés au CRM : on garde le suivi (réponse, relance)
-  const wait=S.ig.filter(x=>x.fait&&x.fait_le!==TODAY&&!x.prospect_id).sort((u,v)=>(v.repondu-u.repondu)||String(u.fait_le).localeCompare(String(v.fait_le)));
-  const sc=(i)=>S.scripts[i]?S.scripts[i].texte:'';
+  const nE=nEnv();
   return `
   <div class="kpis">${stats.map((s,i)=>`<div class="kpi"><span class="lab">${s.t}${i?`<span class="tag neutral">${stats[i-1].n?Math.round(s.n/stats[i-1].n*100)+' %':'—'}</span>`:'<span class="tag up">7 jours</span>'}</span><span class="val">${num(s.n)}</span></div>`).join('')}</div>
-  ${asBlock()}
-  <div class="split">
-    <section class="block"><div class="bh"><h2 class="t">À contacter aujourd'hui</h2><span class="badge plain">${rest} restant${rest>1?'s':''}</span>${nEnv()?`<span class="badge plain">${nEnv()} à envoyer par Claude</span>`:''}<span class="right"><button class="btn sm" data-addig>+ Ajouter un @</button></span></div>
-      ${todayBlock()}
-      <div class="lines" style="margin-top:14px">${todoList.length?todoList.map(x=>`<div class="todo ${x.fait?'done':''}"><button class="cb" data-ig="${x.id}" aria-label="Contacté"></button><span style="min-width:0"><span class="t">@${esc(x.handle)}</span><br><span class="s">${esc(x.provenance||'')}${IGREEL()[x.id]?' · « '+esc(videoT(IGREEL()[x.id]))+' »':''}</span></span><span class="quick"><span class="tag ${x.chaud?'bad':'neutral'}">${x.chaud?'chaud':'tiède'}</span>${!x.fait?`<button class="btn sm ${IGENV()[x.id]?'on':''}" data-igenv="${x.id}" title="Claude lui envoie le message sur Instagram, puis coche la case s'il est bien parti">${IGENV()[x.id]?'✓ À envoyer':'Envoyer'}</button>`:''}${x.fait?`<button class="btn sm ${x.repondu?'on':''}" data-rep="${x.id}">${x.repondu?'A répondu':'Répondu ?'}</button>`:''}<a class="btn sm" href="${igUrl(x.handle)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram">${ICON.ig}</a><button class="btn sm" data-igprospect="${x.id}" title="En faire un prospect">→ CRM</button><button class="btn sm" data-igdel="${x.id}" aria-label="Retirer de la liste" title="Retirer de la liste">✕</button></span></div>`).join(''):'<p class="empty">Liste vide. Ajoute les @ des gens qui ont liké, commenté ou répondu à ta story.</p>'}</div>
-    </section>
-    <section class="block"><div class="bh"><h2>Contactés · en attente</h2><span class="badge plain">${wait.length}</span></div>
-      <div class="lines">${wait.length?wait.map(x=>{const j=-diff(x.fait_le);return `<div class="todo done stack"><span class="cb" aria-hidden="true"></span><span style="min-width:0"><span class="t" style="text-decoration:none">@${esc(x.handle)}</span><br><span class="s">contacté ${rel(x.fait_le)}${x.provenance?' · '+esc(x.provenance):''}</span></span><span class="quick">${x.repondu?'<span class="tag up">a répondu</span>':j>=3?'<span class="tag bad">à relancer</span>':''}<button class="btn sm ${x.repondu?'on':''}" data-rep="${x.id}">${x.repondu?'A répondu':'Répondu ?'}</button><a class="btn sm" href="${igUrl(x.handle)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram">${ICON.ig}</a><button class="btn sm" data-igprospect="${x.id}" title="En faire un prospect">→ CRM</button><button class="btn sm" data-igdel="${x.id}" aria-label="Retirer de la liste" title="Retirer de la liste">✕</button></span></div>`}).join(''):'<p class="empty">Les comptes que tu coches arrivent ici le lendemain, jusqu\'à ce que tu les passes au CRM ou que tu les retires.</p>'}</div>
-    </section>
-  </div>`;
+  <section class="block"><div class="bh"><h2 class="t">À contacter</h2><span class="badge plain">${rest} restant${rest>1?'s':''}</span>${nE?`<span class="badge plain">${nE} à envoyer par Claude</span>`:''}<span class="right"><button class="btn sm" data-addig>+ Ajouter un @</button></span></div>
+    <p class="sub igaide">Touche <b>Envoyer</b> sur ceux que tu valides : Claude leur écrit et coche la case quand le message est parti. Photo ou pseudo : ouvre le profil Instagram.</p>
+    ${todayBlock()}
+    <div class="igg">${todoList.length?todoList.map(igFiche).join(''):'<p class="empty">Liste vide. Demande à Claude une nouvelle récolte, ou ajoute un @ toi-même.</p>'}</div>
+  </section>
+  ${asBlock()}`;
 }
 // Contenus : vidéos YouTube (lien /go/ traçable) et réels Instagram (les @ récoltés sont reliés au réel d'où ils viennent)
 const TYPES=()=>S.reg.types_contenus||{};

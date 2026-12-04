@@ -496,3 +496,27 @@ details.plus[open] .c{display:inline}
 .wkq .line .r .name{font:inherit;color:var(--fg)}
 @media (max-width:1100px){.wk{grid-template-columns:repeat(3,minmax(0,1fr))}.wk .kpi:nth-child(4){border-left:0}.wk .kpi:nth-child(-n+3){border-bottom:1px solid var(--line)}}
 @media (max-width:620px){.wk{grid-template-columns:repeat(2,minmax(0,1fr))}.wk .kpi:nth-child(n){border-left:0;border-bottom:1px solid var(--line)}.wk .kpi:first-child{grid-column:1/-1}.wk .kpi:nth-child(odd):not(:first-child){border-left:1px solid var(--line)}.wk .kpi:nth-child(n+4){border-bottom:0}}
+
+/* Prospection Instagram : une fiche par compte (photo, nom, abonnés, bio, ce qu'il a écrit), sans encadré, séparées par un trait */
+.igaide{margin:-4px 0 12px;color:var(--muted);font-size:12.5px;max-width:720px}
+.igg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));column-gap:36px;margin-top:10px}
+.igf{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding:16px 0;border-top:1px solid var(--line);min-width:0}
+.igf.done{opacity:.45}
+.igf.env .igph{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--red)}
+.igpl{display:block;width:56px;height:56px;border-radius:50%;text-decoration:none}
+.igph{width:56px;height:56px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--raise);border:1px solid var(--line2);transition:box-shadow .2s cubic-bezier(.2,.8,.2,1)}
+.igph.none{font-weight:600;font-size:15px;color:var(--muted)}
+.igb{min-width:0;display:flex;flex-direction:column;gap:4px}
+.igh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.igh .h{font-weight:600;font-size:14px;color:var(--fg);text-decoration:none;overflow-wrap:anywhere}
+.igh .h:hover{text-decoration:underline}
+.igm{color:var(--muted);font-size:12.5px}
+.igbio{margin:2px 0 0;font-size:13px;line-height:1.45;color:var(--fg);white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.igbio.vide{color:var(--dim);font-size:12.5px}
+.igsrc{margin:6px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.igq{margin:2px 0 0;padding:0 0 0 10px;border-left:2px solid var(--red-dim);font-size:13px;line-height:1.45;color:var(--fg);overflow-wrap:anywhere}
+.igact{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.igact .btn{min-height:32px}
+.igact .igok{margin-left:auto;color:var(--muted)}
+.igf.done{opacity:.5}
+@media (max-width:860px){.igf{grid-template-columns:48px minmax(0,1fr);gap:12px}.igpl,.igph{width:48px;height:48px}.igact .btn{min-height:40px}}
