@@ -149,20 +149,20 @@ const lireMontants=t=>(t||'').split(/[;,+\s]+/).map(v=>+v).filter(v=>v>0);
 const nomMois=mo=>new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'long'});
 // Mensualités du mois en cours : payée, à venir, ou en retard
 const duMois=()=>S.athletes.map(a=>{const x=mensuelDe(a);if(!x)return null;const e=echeance(x);if(!e)return null;const j=Math.min(28,Math.max(1,+x.j||1));const dt=e.mo+'-'+String(j).padStart(2,'0');return {a,x,dt,mo:e.mo,n:e.n,m:e.m,paye:e.paye}}).filter(Boolean).sort((p,q)=>p.dt.localeCompare(q.dt));
-const totMensuel=()=>S.athletes.reduce((s,a)=>{const x=mensuelDe(a);return s+(x?montantMois(x,MOIS):0)},0);
+const totMensuel=()=>S.athletes.reduce((s,a)=>{const x=mensuelDe(a);return s+(x&&!x.plan?montantMois(x,MOIS):0)},0); // seulement ceux payés au mois sans fin (pas les paiements en plusieurs fois)
 // Argent signé pas encore encaissé, mois par mois (6 mois) : paiements en plusieurs fois non reçus + payés au mois (sans date de fin) pas encore reçus
 const NB_PREV=6;
 function aEncaisser(){const ms=Array.from({length:NB_PREV},(_,i)=>moisPlus(MOIS,i)),V=ms.map(()=>0),Q=ms.map(()=>[]),qui=[];let retard=0;const qR=[];
   S.athletes.forEach(a=>{const x=mensuelDe(a);if(!x)return;const P=x.paye||[],fin=a.fin?a.fin.slice(0,7):null;
-    if(x.plan){planMois(x).forEach((mo,i)=>{if(P.includes(mo))return;const m=+x.plan[i];if(mo<MOIS){retard+=m;qR.push(prenom(a.prenom))}const k=ms.indexOf(mo<MOIS?MOIS:mo);if(k>=0){V[k]+=m;Q[k].push({p:prenom(a.prenom),m,r:mo<MOIS?mo:''})}});qui.push({a,t:`${planNbPaye(x)}/${x.plan.length} payé${planNbPaye(x)>1?'s':''} · reste ${eur(planReste(x))}`,m:planReste(x)})}
-    else{ms.forEach((mo,k)=>{if(P.includes(mo)||(fin&&mo>fin))return;const m=montantMois(x,mo);V[k]+=m;Q[k].push({p:prenom(a.prenom),m})});const nx=x.m2&&x.d2&&x.d2>MOIS?` · ${eur(x.m2)} dès ${nomMois(x.d2)}`:'';qui.push({a,t:`${eur(montantMois(x,MOIS))} par mois${nx}`,m:montantMois(x,MOIS)})}});
+    if(x.plan){planMois(x).forEach((mo,i)=>{if(P.includes(mo))return;const m=+x.plan[i];if(mo<MOIS){retard+=m;qR.push(prenom(a.prenom))}const k=ms.indexOf(mo<MOIS?MOIS:mo);if(k>=0){V[k]+=m;Q[k].push({p:prenom(a.prenom),m,r:mo<MOIS?mo:'',t:`paiement ${i+1}/${x.plan.length}`})}});qui.push({a,t:`${planNbPaye(x)}/${x.plan.length} payé${planNbPaye(x)>1?'s':''} · reste ${eur(planReste(x))}`,m:planReste(x)})}
+    else{ms.forEach((mo,k)=>{if(P.includes(mo)||(fin&&mo>fin))return;const m=montantMois(x,mo);V[k]+=m;Q[k].push({p:prenom(a.prenom),m,t:'payé au mois'})});const nx=x.m2&&x.d2&&x.d2>MOIS?` · ${eur(x.m2)} dès ${nomMois(x.d2)}`:'';qui.push({a,t:`${eur(montantMois(x,MOIS))} par mois${nx}`,m:montantMois(x,MOIS)})}});
   return {ms,V,Q,tot:V.reduce((a,b)=>a+b,0),retard,qR:[...new Set(qR)],qui:qui.sort((p,q)=>q.m-p.m)}}
 function aEncaisserBlock(){const E=aEncaisser(),mx=Math.max(1,...E.V);
-  const led=E.V.map((v,i)=>{const n=v?Math.max(1,Math.round(v/mx*14)):0;return `<div class="col ${i===0?'cur':''}" data-signmo="${E.ms[i]}" role="button" tabindex="0" aria-label="Détail de ${nomMois(E.ms[i])} : ${eur(v)}" title="${nomMois(E.ms[i])} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''}" style="animation-delay:${(i*14+s)*6}ms"></i>`).join('')}</div>`}).join('');
+  const led=E.V.map((v,i)=>{const n=v?Math.max(1,Math.round(v/mx*14)):0;return `<div class="col ${i===0?'cur':''} ${E.ms[i]===sgSel?'sel':''}" data-signmo="${E.ms[i]}" role="button" tabindex="0" aria-label="Détail de ${nomMois(E.ms[i])} : ${eur(v)}" title="${nomMois(E.ms[i])} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''}" style="animation-delay:${(i*14+s)*6}ms"></i>`).join('')}</div>`}).join('');
   return `<div class="bh" style="margin-top:26px"><h2>Argent signé · à encaisser</h2><span class="right"><span class="badge plain">${NB_PREV} mois</span></span></div>
       <div class="bignum">${num(E.tot,' €')}</div><p style="margin:4px 0 0;font-size:13px;color:var(--muted)">${E.tot?`signé, pas encore reçu, d'ici ${nomMois(E.ms[NB_PREV-1])}${E.retard?` · <span style="color:var(--red)">${eur(E.retard)} en retard (${E.qR.map(esc).join(', ')})</span>`:''}`:'Rien à encaisser : tout ce qui est signé est payé.'}</p>
-      ${E.tot?`<div class="led sign">${led}</div><div class="ledx">${E.ms.map((mo,i)=>`<span class="${i===0?'cur':''}" data-signmo="${mo}">${new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'short'}).replace(/\.$/,'')}</span>`).join('')}</div><div class="ledv">${E.V.map((v,i)=>`<span class="${i===0?'cur':''}">${v?num(v):'–'}</span>`).join('')}</div>`:''}
-      ${E.qui.length?`<div class="lines" style="margin-top:14px">${E.qui.map(q=>`<div class="line"><span class="l">${esc(q.a.prenom.replace(/^./,c=>c.toUpperCase()))}</span><span class="r num">${q.t}</span></div>`).join('')}</div>`:''}`}
+      ${E.tot?`<div class="led sign">${led}</div><div class="ledx">${E.ms.map((mo,i)=>`<span class="${i===0?'cur':''} ${mo===sgSel?'sel':''}" data-signmo="${mo}">${new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'short'}).replace(/\.$/,'')}</span>`).join('')}</div><div class="ledv">${E.V.map((v,i)=>`<span class="${i===0?'cur':''} ${E.ms[i]===sgSel?'sel':''}" data-signmo="${E.ms[i]}">${v?num(v):'–'}</span>`).join('')}</div>`:''}
+      ${E.tot?`<div class="mdet" id="sg-det">${sgDet(sgSel,E)}</div>`:''}`}
 function mensuelsBlock(seulDus){
   const L=duMois().filter(d=>!seulDus||(!d.paye&&diff(d.dt)<=3));
   if(!L.length)return seulDus?'':'<p class="empty">Aucun paiement en plusieurs fois ni athlète payé au mois.</p>';
@@ -170,18 +170,16 @@ function mensuelsBlock(seulDus){
 }
 // Détail d'un mois (qg-v44) : ventes reçues (CA) ou argent signé à venir
 const moisLong=mo=>{const t=new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return t.charAt(0).toUpperCase()+t.slice(1)};
-function detailCA(mo){const L=S.ventes.filter(v=>(v.date||'').slice(0,7)===mo).sort((p,q)=>p.date.localeCompare(q.date)),tot=L.reduce((s,v)=>s+(+v.montant||0),0),av=moisPlus(mo,-1),tav=S.ventes.filter(v=>(v.date||'').slice(0,7)===av).reduce((s,v)=>s+(+v.montant||0),0);
-  const ty=v=>/^(Mensualité|Paiement \d)/.test(v.offre||'')?'mens':'une',t1=L.filter(v=>ty(v)==='une').reduce((s,v)=>s+(+v.montant||0),0),t2=tot-t1,d=tot-tav;
-  showSheet(`<div class="sh"><div class="avb">€</div><div><h3>${moisLong(mo)}</h3><p class="sub" style="margin:2px 0 0">Chiffre d'affaires · argent reçu</p></div>${X}</div>
-  <div class="sb"><div class="bignum">${num(tot,' €')}</div><p style="margin:4px 0 14px;font-size:13px;color:var(--muted)">${L.length} paiement${L.length>1?'s':''}${tav||tot?` · <span style="color:${d>=0?'var(--green)':'var(--red)'}">${d>=0?'+':'−'}${eur(Math.abs(d))}</span> vs ${nomMois(av)}`:''}${t1&&t2?` · ${eur(t1)} en une fois, ${eur(t2)} en mensualités`:''}</p>
-  ${L.length?`<div class="lines">${L.map(v=>`<div class="line"><span class="l">${esc(v.prenom||'Sans nom')}<small>${[fmtS(v.date),v.offre,v.mode].filter(Boolean).map(esc).join(' · ')}</small></span><span class="r num">${eur(v.montant)}</span></div>`).join('')}</div>`:'<p class="empty">Aucun paiement reçu ce mois-là.</p>'}
-  <div style="margin-top:16px"><button class="btn sm" data-goventes>Toutes les ventes</button></div></div>`)}
-function detailSigne(mo){const E=aEncaisser(),k=E.ms.indexOf(mo);if(k<0)return;const L=E.Q[k].slice().sort((p,q)=>q.m-p.m);
-  showSheet(`<div class="sh"><div class="avb">€</div><div><h3>${moisLong(mo)}</h3><p class="sub" style="margin:2px 0 0">Argent signé · à encaisser</p></div>${X}</div>
-  <div class="sb"><div class="bignum">${num(E.V[k],' €')}</div><p style="margin:4px 0 14px;font-size:13px;color:var(--muted)">pas encore reçu · « Reçu » dans Mensualités quand l'argent arrive</p>
-  ${L.length?`<div class="lines">${L.map(q=>`<div class="line"><span class="l">${esc(q.p.replace(/^./,c=>c.toUpperCase()))}${q.r?`<small style="color:var(--red)">en retard · prévu en ${nomMois(q.r)}</small>`:''}</span><span class="r num">${eur(q.m)}</span></div>`).join('')}</div>`:'<p class="empty">Rien de prévu ce mois-là.</p>'}</div>`)}
-document.addEventListener('click',e=>{if(e.target.closest('[data-goventes]')){closeSheet();location.hash='ventes';return}const c=e.target.closest('[data-camo],[data-signmo]');if(!c)return;c.dataset.camo?detailCA(c.dataset.camo):detailSigne(c.dataset.signmo)});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const c=e.target.closest&&e.target.closest('[data-camo],[data-signmo]');if(!c)return;e.preventDefault();c.click()});
+let caSel=MOIS,sgSel=MOIS;
+function caDet(mo){const L=S.ventes.filter(v=>(v.date||'').slice(0,7)===mo).sort((p,q)=>p.date.localeCompare(q.date)),tot=L.reduce((s,v)=>s+(+v.montant||0),0),av=moisPlus(mo,-1),tav=S.ventes.filter(v=>(v.date||'').slice(0,7)===av).reduce((s,v)=>s+(+v.montant||0),0),d=tot-tav;
+  return `<div class="mdh"><b>${moisLong(mo)}</b><span>${eur(tot)} reçu${L.length?` · ${L.length} paiement${L.length>1?'s':''}`:''}${tav||tot?` · <em style="color:${d>=0?'var(--green)':'var(--red)'}">${d>=0?'+':'−'}${eur(Math.abs(d))}</em> vs ${nomMois(av)}`:''}</span></div>
+  ${L.length?`<div class="lines">${L.map(v=>`<div class="line"><span class="l">${esc((v.prenom||'Sans nom').replace(/^./,c=>c.toUpperCase()))}<small>${[fmtS(v.date),v.offre,v.mode].filter(Boolean).map(esc).join(' · ')}</small></span><span class="r num">${eur(v.montant)}</span></div>`).join('')}</div>`:'<p class="empty">Aucun paiement reçu ce mois-là.</p>'}`}
+function sgDet(mo,E){E=E||aEncaisser();const k=E.ms.indexOf(mo);if(k<0)return '';const L=E.Q[k].slice().sort((p,q)=>q.m-p.m);
+  return `<div class="mdh"><b>${moisLong(mo)}</b><span>${eur(E.V[k])} à recevoir</span></div>
+  ${L.length?`<div class="lines">${L.map(q=>`<div class="line"><span class="l">${esc(q.p.replace(/^./,c=>c.toUpperCase()))}<small${q.r?' style="color:var(--red)"':''}>${q.r?`en retard · prévu en ${nomMois(q.r)}`:esc(q.t||'')}</small></span><span class="r num">${eur(q.m)}</span></div>`).join('')}</div>`:'<p class="empty">Rien de prévu ce mois-là.</p>'}`}
+function choisirMois(c){const ca=!!c.dataset.camo,mo=ca?c.dataset.camo:c.dataset.signmo;if(ca)caSel=mo;else sgSel=mo;const box=$(ca?'ca-det':'sg-det');if(box)box.innerHTML=ca?caDet(mo):sgDet(mo);document.querySelectorAll(ca?'[data-camo]':'[data-signmo]').forEach(x=>x.classList.toggle('sel',(ca?x.dataset.camo:x.dataset.signmo)===mo))}
+document.addEventListener('click',e=>{const c=e.target.closest('[data-camo],[data-signmo]');if(c)choisirMois(c)});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const c=e.target.closest&&e.target.closest('[data-camo],[data-signmo]');if(!c)return;e.preventDefault();choisirMois(c)});
 const hist12=()=>{const out=[];for(let i=11;i>=0;i--){const x=new Date(T0.getFullYear(),T0.getMonth()-i,1);out.push({m:x.toLocaleDateString('fr-FR',{month:'short'}).replace('.',''),mo:x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'),v:caMois(x.getFullYear(),x.getMonth())})}return out};
 const dayEv=dIso=>S.agenda.filter(e=>e.d===dIso).concat(ggDay(dIso)).sort((a,b)=>(a.h||'').localeCompare(b.h||''));
 const propos=dIso=>{if(diff(dIso)<0||new Date(dIso+'T12:00:00').getDay()===0)return[];const evs=dayEv(dIso);return PLAGES().filter(pl=>!evs.some(e=>e.kind===pl.kind)&&!evs.some(e=>e.h&&e.e&&e.h<pl.e&&e.e>pl.h))};
@@ -297,7 +295,7 @@ function vDash(){
   const leads7=S.prospects.filter(p=>diff(p.created_at.slice(0,10))>=-7).length;
   const todo=late(), H=hist12(), vals=H.map(x=>x.v), mx=Math.max(OBJ()*1.2,...vals,1);
   const objSeg=Math.max(1,Math.round(OBJ()/mx*14));
-  const led=vals.map((v,i)=>{const n=Math.round(v/mx*14);return `<div class="col ${i===11?'cur':''}" data-camo="${H[i].mo}" role="button" tabindex="0" aria-label="Détail de ${nomMois(H[i].mo)} : ${eur(v)}" title="${nomMois(H[i].mo)} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''} ${s===objSeg-1?'obj':''}" style="animation-delay:${(i*14+s)*4}ms"></i>`).join('')}</div>`}).join('');
+  const led=vals.map((v,i)=>{const n=v>0?Math.max(1,Math.round(v/mx*14)):0;return `<div class="col ${i===11?'cur':''} ${H[i].mo===caSel?'sel':''}" data-camo="${H[i].mo}" role="button" tabindex="0" aria-label="Détail de ${nomMois(H[i].mo)} : ${eur(v)}" title="${nomMois(H[i].mo)} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''} ${s===objSeg-1?'obj':''}" style="animation-delay:${(i*14+s)*4}ms"></i>`).join('')}</div>`}).join('');
   const srcs=Object.keys(SRC).map(k=>({k,n:S.prospects.filter(p=>p.source===k).length,w:S.prospects.filter(p=>p.source===k&&p.etape==='gagne').length})).sort((a,b)=>b.n-a.n);
   const smax=Math.max(1,...srcs.map(s=>s.n));
   const renouv=S.athletes.filter(a=>a.fin&&diff(a.fin)<=14).sort((a,b)=>a.fin.localeCompare(b.fin));
@@ -307,7 +305,7 @@ function vDash(){
   const wS=fenetre('semaine',0),cS=compteur(),CT=closingTout(),RS=repSources();
   return `
   <div class="kpis">
-    <div class="kpi"><span class="lab">${ICON.sales}Encaissé ce mois<span class="tag up">${pct} %</span></span><span class="val">${num(enc,' €')}${sparkSVG(vals.slice(-8))}</span><span class="sub">objectif ${eur(OBJ())}${totMensuel()?' · dont '+eur(totMensuel())+'/mois en mensuel':' · paiements en une fois'}</span></div>
+    <div class="kpi"><span class="lab">${ICON.sales}Encaissé ce mois<span class="tag up">${pct} %</span></span><span class="val">${num(enc,' €')}${sparkSVG(vals.slice(-8))}</span><span class="sub">objectif ${eur(OBJ())}${(()=>{const r=aEncaisser().V[0];return r?' · reste '+eur(r)+' à recevoir ce mois':''})()}</span></div>
     <div class="kpi"><span class="lab">${ICON.crm}Rendez-vous en cours${nR2?`<span class="tag neutral">${nR2} offre${nR2>1?'s':''} à préparer</span>`:''}</span><span class="val">${num(pipe.length)}</span><span class="sub">${pipe.filter(p=>['r1','r1f'].includes(p.etape)).length} en R1 · ${pipe.filter(p=>!['r1','r1f'].includes(p.etape)).length} en R2${pipeV?' · '+eur(pipeV)+' si tous signent':''}</span></div>
     <div class="kpi"><span class="lab">${ICON.links}Cette semaine<span class="tag neutral">messages envoyés</span></span><span class="val">${num(dmSur(wS))}</span><span class="sub">${cS.n('nouveau',wS)} réponse${cS.n('nouveau',wS)>1?'s':''} · ${cS.n('r1',wS)} R1 calé${cS.n('r1',wS)>1?'s':''}</span></div>
     <div class="kpi"><span class="lab">${ICON.prosp}Relances en retard<span class="tag ${todo.length?'bad':'up'}">${todo.length?'à faire':'à jour'}</span></span><span class="val">${num(todo.length)}</span><span class="sub">closing ${pc(CT.sig,CT.r2f)} · ${CT.sig} signé${CT.sig>1?'s':''} sur ${CT.r2f} R2 faits</span></div>
@@ -315,7 +313,7 @@ function vDash(){
   <div class="split">
     <section class="block"><div class="bh"><h2>Chiffre d'affaires</h2><span class="right"><span class="badge plain">12 mois</span></span></div>
       <div class="bignum">${num(vals.reduce((a,b)=>a+b,0),' €')}</div>
-      <div class="led">${led}</div><div class="ledx">${H.map((x,i)=>`<span class="${i===11?'cur':''}" data-camo="${x.mo}">${x.m}</span>`).join('')}</div><p class="ledhint">Touche un mois pour voir le détail</p>
+      <div class="led">${led}</div><div class="ledx">${H.map((x,i)=>`<span class="${i===11?'cur':''} ${x.mo===caSel?'sel':''}" data-camo="${x.mo}">${x.m}</span>`).join('')}</div><div class="ledv">${H.map((x,i)=>`<span class="${i===11?'cur':''} ${x.mo===caSel?'sel':''}" data-camo="${x.mo}">${x.v?num(x.v):'–'}</span>`).join('')}</div><div class="mdet" id="ca-det">${caDet(caSel)}</div>
       ${aEncaisserBlock()}
     </section>
     <section class="block"><div class="bh"><h2>D'où viennent les prospects</h2><span class="right sub">${S.prospects.length} au total</span></div>
