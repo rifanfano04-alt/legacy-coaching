@@ -7,6 +7,7 @@
   --red:#ff3b3b; --red-dim:#8f1f1f; --red-soft:rgba(255,59,59,.14);
   --amber:#f5b946; --amber-soft:rgba(245,185,70,.13);
   --blue:#7aa7ff; --blue-soft:rgba(122,167,255,.13);
+  --violet:#b9a4ff; --violet-soft:rgba(185,164,255,.13);
   --font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
   --num:"Inter",system-ui,-apple-system,sans-serif;
   --wordmark:"Unbounded","Inter",sans-serif;
@@ -102,6 +103,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .tag.bad{background:var(--red-soft);color:var(--red)}
 .tag.neutral{background:#1f1f26;color:var(--muted)}
 .tag.blue{background:var(--blue-soft);color:var(--blue)}
+.tag.violet{background:var(--violet-soft);color:var(--violet)}
 
 /* graphique LED */
 .bignum{font-size:26px;line-height:1.1}
@@ -148,6 +150,9 @@ td .pills{flex-wrap:nowrap}
 .st-r2{background:#3a2314;color:#ffab7a}
 .st-gagne{background:var(--green-soft);color:var(--green)}
 .st-perdu{background:#1f1f26;color:var(--dim)}
+.st-suivi{background:var(--violet-soft);color:var(--violet)}
+.nextact .sit{margin:10px 0 2px;color:var(--muted);font-size:13px;line-height:1.5;white-space:pre-line}
+.tsuivi .sitc{color:var(--muted);max-width:420px;line-height:1.45;white-space:normal}
 .chance{display:inline-flex;align-items:center;gap:8px}
 .segs{display:flex;gap:1.5px}
 .segs i{width:3px;height:10px;border-radius:1px;background:#26262e}

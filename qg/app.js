@@ -13,6 +13,7 @@ const iso=x=>{const z=new Date(x);z.setMinutes(z.getMinutes()-z.getTimezoneOffse
 const TODAY=iso(T0);
 const diff=x=>Math.round((new Date(x+'T12:00:00')-T0)/DAY);
 const fmtS=x=>new Date(x+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'}).replace('.','');
+const fmtL=x=>new Date(x+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'');
 const fmtJ=x=>new Date(x+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'}).replace('.','');
 const eur=n=>(+n||0).toLocaleString('fr-FR')+' €';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -25,13 +26,13 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const monday=(wk)=>{const m=new Date(T0);m.setDate(T0.getDate()-((T0.getDay()+6)%7)+wk*7);return m};
 
 // ---------- constantes métier ----------
-const ETAPES=[{k:'nouveau',t:'Nouveau'},{k:'contacte',t:'Contacté'},{k:'r1',t:'R1 · découverte'},{k:'r2',t:'R2 · offre'},{k:'gagne',t:'Signé'},{k:'perdu',t:'Perdu'}];
+const ETAPES=[{k:'nouveau',t:'Nouveau'},{k:'contacte',t:'Contacté'},{k:'r1',t:'R1 · découverte'},{k:'r2',t:'R2 · offre'},{k:'gagne',t:'Signé'},{k:'perdu',t:'Perdu'},{k:'suivi',t:'Follow-up'}];
 const etapeT=k=>(ETAPES.find(e=>e.k===k)||{t:k}).t;
-const BASE={nouveau:15,contacte:30,r1:50,r2:75,gagne:100,perdu:0};
+const BASE={nouveau:15,contacte:30,r1:50,r2:75,gagne:100,perdu:0,suivi:10};
 const NEXT={nouveau:'Premier message',contacte:'Caler le R1',lm:'Envoyer le lead magnet',r1:'R1 · appel découverte',r2:"R2 · présenter l'offre"};
 const SRC={prepa:{t:'Vidéo prépa',c:'src-prepa'},ig:{t:'Instagram',c:'src-ig'},yt:{t:'YouTube',c:'src-yt'},bao:{t:'Bouche-à-oreille',c:'src-bao'}};
 const STEPS=['Idée','Tournée','Montée','Publiée'];
-const COL={nouveau:'var(--fg)',contacte:'var(--blue)',r1:'var(--amber)',r2:'#ffab7a',gagne:'var(--green)'};
+const COL={nouveau:'var(--fg)',contacte:'var(--blue)',r1:'var(--amber)',r2:'#ffab7a',gagne:'var(--green)',suivi:'var(--violet)'};
 
 // ---------- état ----------
 const S={liens:[],prospects:[],notes:{},ig:[],dm:{},videos:[],clics:{},leadsBy:{},leads:[],athletes:[],ventes:[],agenda:[],reg:{},offres:[],scripts:[],user:null};
@@ -95,13 +96,17 @@ async function convertLeads(){
 const videoT=slug=>(S.videos.find(v=>v.slug===slug)||{}).titre||slug||'la vidéo';
 const notesOf=p=>S.notes[p.id]||[];
 const chance=p=>p.etape==='gagne'?100:p.etape==='perdu'?0:p.chance;
-const open_=()=>S.prospects.filter(p=>!['gagne','perdu'].includes(p.etape));
+const FERME=['gagne','perdu','suivi'];
+const open_=()=>S.prospects.filter(p=>!FERME.includes(p.etape));
+// Follow-up : prospects mis de côté avec une date pour reprendre des nouvelles ; la situation = dernière note « Follow-up : … »
+const suivis=()=>S.prospects.filter(p=>p.etape==='suivi').sort((a,b)=>(a.next_date||'9').localeCompare(b.next_date||'9'));
+const situation=p=>{const n=notesOf(p).find(n=>/^Follow-up :/.test(n.t));return n?n.t.replace(/^Follow-up :\s*/,'').replace(/\s*·\s*à recontacter le [^·]*$/,'').replace(/^—$/,''):''};
 // Relances : date de relance passée, OU contacté / R2 sans aucune nouvelle depuis 3 jours et SANS date de relance prévue (remonte tout seul)
 const dernierJ=p=>{const n=notesOf(p)[0];return n?n.d:(p.created_at||'').slice(0,10)};
 const muet=p=>['contacte','r2'].includes(p.etape)&&diff(dernierJ(p))<=-3&&!p.next_date;
 const cleRel=p=>p.next_date&&diff(p.next_date)<=0?p.next_date:dernierJ(p);
-const late=()=>open_().filter(p=>(p.next_date&&diff(p.next_date)<=0)||muet(p)).sort((a,b)=>cleRel(a).localeCompare(cleRel(b)));
-const relLine=p=>{const m=muet(p);return `<div class="line"><span class="l"><button class="name" data-open="${p.id}" style="font-weight:500">${esc(p.prenom)}</button><small>${esc(p.action||etapeT(p.etape))}</small></span><span class="r quick">${m?`<span class="tag warn">sans nouvelle · ${-diff(dernierJ(p))} j</span><button class="btn sm" data-asfor="${p.id}">Assistant</button>`:`<span class="tag ${diff(p.next_date)<0?'bad':'warn'}">${rel(p.next_date)}</span>`}</span></div>`};
+const late=()=>[...open_().filter(p=>(p.next_date&&diff(p.next_date)<=0)||muet(p)),...suivis().filter(p=>p.next_date&&diff(p.next_date)<=0)].sort((a,b)=>cleRel(a).localeCompare(cleRel(b)));
+const relLine=p=>{const m=muet(p);return `<div class="line"><span class="l"><button class="name" data-open="${p.id}" style="font-weight:500">${esc(p.prenom)}</button><small>${esc(p.action||etapeT(p.etape))}</small></span><span class="r quick">${p.etape==='suivi'?'<span class="tag violet">follow-up</span>':''}${m?`<span class="tag warn">sans nouvelle · ${-diff(dernierJ(p))} j</span><button class="btn sm" data-asfor="${p.id}">Assistant</button>`:`<span class="tag ${diff(p.next_date)<0?'bad':'warn'}">${rel(p.next_date)}</span>`}</span></div>`};
 const dmToday=()=>S.dm[TODAY]||0;
 // Objectif du jour = DM + relances faites (« Fait : … » ou « DM envoyé : … » noté dans une fiche)
 const relFaites=j=>Object.values(S.notes).reduce((s,L)=>s+L.filter(n=>n.d===j&&/^(Fait :|DM envoyé :|Lead magnet envoyé)/.test(n.t)).length,0);
@@ -172,6 +177,7 @@ function nav(tab){
   const counts={prospection:S.ig.filter(x=>!x.fait).length,crm:open_().length,athletes:S.athletes.length,agenda:S.agenda.filter(e=>diff(e.d)>=0&&diff(e.d)<7).length};
   return VIEWS.map(v=>`<a href="#${v.k}" ${route===v.k?'aria-current="page"':''}>${ICON[v.i]}<span>${v.t}</span>${v.k==='crm'&&n?`<span class="n alert">${n}</span>`:counts[v.k]?`<span class="n">${counts[v.k]}</span>`:''}</a>`).join('')+
   `<div class="sec">Pipeline</div>`+ETAPES.slice(0,5).map(e=>`<a href="#crm" data-f="${e.k}"><i class="dot" style="background:${COL[e.k]}"></i><span>${e.t}</span><span class="n">${S.prospects.filter(p=>p.etape===e.k).length}</span></a>`).join('')+
+  `<a href="#crm" data-f="suivi"><i class="dot" style="background:${COL.suivi}"></i><span>Follow-up</span><span class="n">${suivis().length}</span></a>`+
   `<div class="sec">Réglages</div><a href="#reglages" ${route==='reglages'?'aria-current="page"':''}>${ICON.settings}<span>Objectif, offres, messages</span></a>`;
 }
 function topbar(title){
@@ -281,6 +287,13 @@ function vDash(){
     ${lignes.length?tableHTML(lignes):'<p class="empty">Aucun prospect en cours. Ajoute-en un, ou attends les inscrits de tes vidéos.</p>'}
   </section>`;
 }
+// liste Follow-up : qui, sa situation, quand le recontacter
+function suiviHTML(list){
+  const quand=p=>p.next_date?`<b>${fmtL(p.next_date)}</b> <span style="color:var(--muted)">· ${rel(p.next_date)}</span>${diff(p.next_date)<=0?' <span class="tag warn">à faire</span>':''}`:'<span style="color:var(--dim)">—</span>';
+  return `<div class="tw"><table class="tsuivi"><thead><tr><th>Prospect</th><th>Sa situation</th><th>Le recontacter</th><th>Pour</th></tr></thead><tbody>
+  ${list.map(p=>`<tr class="row" data-open="${p.id}"><td><span class="who"><span class="av ${avc(p)}">${ini(p.prenom)}</span><span class="name">${esc(p.prenom)}</span></span></td><td class="sitc">${esc(situation(p))||'<span style="color:var(--dim)">—</span>'}</td><td class="date" style="white-space:nowrap">${quand(p)}</td><td style="color:var(--muted)">${esc(p.action||'')}</td></tr>`).join('')}</tbody></table></div>
+  <div class="mlist">${list.map(p=>`<button class="mrow" data-open="${p.id}"><span class="t">${esc(p.prenom)}</span><span class="e num">${p.next_date?fmtS(p.next_date):''}</span><span class="s"><b style="color:${p.next_date&&diff(p.next_date)<=0?'var(--red)':'var(--fg)'};font-weight:500">${p.next_date?rel(p.next_date):''}</b> · ${esc(p.action||'')}</span>${situation(p)?`<span class="s f">${esc(situation(p))}</span>`:''}</button>`).join('')}</div>`;
+}
 function tableHTML(list){
   return `<div class="tw"><table><thead><tr><th>Prospect</th><th>Source et étape</th><th>Objectif</th><th class="r">Offre</th><th>Chances de signer</th><th>Dernier contact</th><th>Prochaine action</th></tr></thead><tbody>
   ${list.map(p=>`<tr class="row" data-open="${p.id}"><td><span class="who"><span class="av ${avc(p)}">${ini(p.prenom)}</span><span class="name">${esc(p.prenom)}</span></span></td><td><span class="pills">${srcPill(p)}${stPill(p.etape)}${tempTag(p)}</span></td><td style="color:var(--muted);max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc(p.objectif||'')}</td><td class="r num">${offreCell(p)}</td><td>${chanceHTML(chance(p))}</td><td style="color:var(--muted);max-width:220px">${lastFait(p)?`<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(lastFait(p))}</span>`:lastC(p)}</td><td class="date">${p.next_date&&!['gagne','perdu'].includes(p.etape)?`<b>${fmtS(p.next_date)}</b> · ${esc(p.action||'')}${diff(p.next_date)<0?' <span class="tag bad">retard</span>':diff(p.next_date)===0?' <span class="tag warn">aujourd\'hui</span>':''}`:p.etape==='gagne'?'<span class="tag up">Signé</span>':`<span style="color:var(--dim)">${esc(p.etape==='perdu'&&p.action||'—')}</span>`}</td></tr>`).join('')}</tbody></table></div>
@@ -290,18 +303,18 @@ function tableHTML(list){
 let rech='';
 const sansAcc=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 function crmList(){
-  let list=filtre==='all'?[...S.prospects].sort((a,b)=>{const A=['gagne','perdu'].includes(a.etape),B=['gagne','perdu'].includes(b.etape);if(A!==B)return A?1:-1;return (a.next_date||'9').localeCompare(b.next_date||'9')}):S.prospects.filter(p=>p.etape===filtre);
+  let list=filtre==='all'?[...S.prospects].sort((a,b)=>{const A=FERME.includes(a.etape),B=FERME.includes(b.etape);if(A!==B)return A?1:-1;return (a.next_date||'9').localeCompare(b.next_date||'9')}):S.prospects.filter(p=>p.etape===filtre);
   const q=sansAcc(rech).replace(/^@/,'');
   if(q)list=list.filter(p=>sansAcc(p.prenom).includes(q)||sansAcc(p.insta).includes(q));
   return list;
 }
-function crmListHTML(list){return list.length?tableHTML(list):rech.trim()?`<p class="empty">Personne ne correspond à « ${esc(rech.trim())} ».</p>`:'<p class="empty">Personne ici pour l\'instant.</p>'}
+function crmListHTML(list){return list.length?(filtre==='suivi'?suiviHTML(list):tableHTML(list)):filtre==='suivi'&&!rech.trim()?'<p class="empty">Personne en follow-up. Quand un prospect n\'est pas prêt, ouvre sa fiche et choisis « Follow-up… ».</p>':rech.trim()?`<p class="empty">Personne ne correspond à « ${esc(rech.trim())} ».</p>`:'<p class="empty">Personne ici pour l\'instant.</p>'}
 const ICON_LOUPE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
 function vCRM(){
   const list=crmList();
   return `<section class="block"><div class="bh"><h2 class="t">Prospects</h2><span class="badge plain" id="crm-n">${list.length}</span><span class="right"><label class="srch${rech?' on':''}">${ICON_LOUPE}<input id="crm-q" type="search" placeholder="Rechercher un nom" aria-label="Rechercher un prospect par nom" autocomplete="off" spellcheck="false" value="${esc(rech)}"><button type="button" class="x" data-rechx aria-label="Effacer la recherche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></label><button class="btn sm primary" data-add>+ Nouveau prospect</button></span></div>
   <div class="pills" style="gap:6px;margin-bottom:14px"><button class="btn sm ${filtre==='all'?'on':''}" data-filtre="all">Tous</button>${ETAPES.map(e=>`<button class="btn sm ${filtre===e.k?'on':''}" data-filtre="${e.k}">${e.t} <span class="num" style="opacity:.6">${S.prospects.filter(p=>p.etape===e.k).length}</span></button>`).join('')}</div>
-  ${filtre==='perdu'?raisonsHTML():''}
+  ${filtre==='perdu'?raisonsHTML():filtre==='suivi'?'<p class="sub" style="color:var(--muted);margin:-4px 0 16px;max-width:620px">Les prospects pas prêts pour l\'instant. Le jour venu, ils remontent tout seuls dans « À relancer ».</p>':''}
   <div id="crm-list">${crmListHTML(list)}</div></section>`;
 }
 function majRech(){
@@ -565,7 +578,7 @@ async function addNote(p,t){const n=await ins('notes',{prospect_id:p.id,texte:t}
 
 function openSheet(pid){
   const p=S.prospects.find(x=>x.id===pid);if(!p)return;sheetId=p.id;
-  const i=ETAPES.findIndex(e=>e.k===p.etape),nxt=ETAPES[i+1],ouvert=!['gagne','perdu'].includes(p.etape);
+  const i=ETAPES.findIndex(e=>e.k===p.etape),nxt=ETAPES[i+1],ouvert=!FERME.includes(p.etape),enSuivi=p.etape==='suivi';
   const si=p.video_slug&&p.etape==='nouveau'?2:p.etape==='nouveau'?0:p.etape==='contacte'?3:p.etape==='r1'?5:5;
   const scr=S.scripts[si]||S.scripts[0]||{titre:'message',texte:'Salut {prénom} !'};
   const msg=fill(scr.texte,p);
@@ -575,6 +588,7 @@ function openSheet(pid){
   <div class="sb">
     <div class="g"><div class="quick">${p.tel?`<a class="btn sm" href="${wa(p.tel,msg)}" target="_blank" rel="noopener">${ICON.wa} WhatsApp</a>`:''}${p.insta?`<a class="btn sm" href="${igUrl(p.insta)}" target="_blank" rel="noopener">${ICON.ig} Instagram</a>`:''}<button class="btn sm" data-copy="${esc(msg)}">Copier « ${esc(scr.titre)} »</button><button class="btn sm" data-asfor="${p.id}">Assistant de réponse</button><button class="btn sm" data-edit>Modifier la fiche</button></div></div>
     ${ouvert?`<div class="g"><div class="nextact"><div class="a"><span>${esc(p.action||NEXT[p.etape]||'')}</span><span class="tag ${p.next_date&&diff(p.next_date)<0?'bad':p.next_date&&diff(p.next_date)===0?'warn':'neutral'}">${p.next_date?rel(p.next_date):'—'}</span></div><div class="acts"><button class="btn sm" data-done>Fait</button><button class="btn sm" data-push="2">+2 j</button><button class="btn sm" data-push="7">+1 sem.</button><button class="btn sm" data-chg>Changer…</button>${['nouveau','contacte','r1'].includes(p.etape)?`<button class="btn sm" data-slots>Caler le ${p.etape==='r1'?'R2':'R1'}</button>`:''}</div><div class="slots" id="slots" hidden>${SL.map((s,k)=>`<button class="btn sm" data-meet="${s.d}|${s.h}">${fmtJ(s.d)} · ${s.h}</button>`).join('')}<button class="btn sm" data-meetcustom>Autre créneau…</button></div></div></div>`:''}
+    ${enSuivi?`<div class="g"><div class="nextact suivi"><div class="a"><span>${esc(p.action||'Prendre des nouvelles')}</span><span class="tag ${p.next_date&&diff(p.next_date)<=0?'warn':'neutral'}">${p.next_date?fmtL(p.next_date)+' · '+rel(p.next_date):'—'}</span></div>${situation(p)?`<p class="sit">${esc(situation(p))}</p>`:''}<div class="acts"><button class="btn sm" data-push="14">+2 sem.</button><button class="btn sm" data-push="30">+1 mois</button><button class="btn sm" data-suivi>Modifier…</button></div></div></div>`:''}
     <div class="g"><h4>Chances de signer</h4><div class="slider"><input type="range" id="ch-${p.id}" min="5" max="95" step="5" value="${chance(p)}" data-chance ${ouvert?'':'disabled'}><span id="chv-${p.id}">${chanceHTML(chance(p))}</span></div></div>
     <div class="g"><h4>Contact</h4><dl class="kv"><dt>Instagram</dt><dd>${p.insta?'@'+esc(p.insta):'<span style="color:var(--dim)">—</span>'}</dd><dt>Téléphone</dt><dd>${p.tel?`<code>${esc(p.tel)}</code> <button class="btn sm" data-copy="${esc(p.tel)}" style="margin-left:6px">Copier</button>`:'<span style="color:var(--dim)">—</span>'}</dd><dt>Email</dt><dd>${esc(p.email||'—')}</dd><dt>Objectif</dt><dd>${esc(p.objectif||'—')}</dd><dt>Source</dt><dd>${SRC[p.source]?SRC[p.source].t:'—'}${p.video_slug?' · « '+esc(videoT(p.video_slug))+' »':''}</dd></dl></div>
     <div class="g"><h4>Offre · du R1 au R2</h4><dl class="kv"><dt>Formule</dt><dd><select id="of-${p.id}" class="inp" data-offre><option value="" ${!p.offre?'selected':''}>À définir</option>${S.offres.map(o=>`<option value="${o.id}" ${o.nom===p.offre?'selected':''}>${esc(o.nom)} · ${eur(o.prix)}</option>`).join('')}</select></dd>
@@ -588,7 +602,7 @@ function openSheet(pid){
     <div class="g"><h4>Historique</h4><div style="display:flex;gap:6px;margin-bottom:12px"><input class="inp" id="note-${p.id}" placeholder="Note : appel, DM, objection…"><button class="btn sm" data-note>Ajouter</button></div><div class="tl">${notesOf(p).map(n=>`<div><small>${fmtS(n.d)}</small><span>${esc(n.t)}</span></div>`).join('')||'<p class="empty">Aucune note.</p>'}</div></div>
     <div class="g"><button class="btn sm" data-delprospect style="color:var(--dim)">Supprimer ce prospect</button></div>
   </div>
-  <div class="sf">${ouvert?`<button class="btn primary" data-move="${nxt.k}">${p.etape==='r2'?'Signé et payé':'Passer à « '+nxt.t+' »'}</button>${p.etape==='r1'?'<button class="btn" data-move="gagne">Signé dès le R1</button>':''}<button class="btn" data-perdu>Perdu</button>`:`<button class="btn" data-move="nouveau">Rouvrir</button>`}</div>`);
+  <div class="sf">${ouvert?`<button class="btn primary" data-move="${nxt.k}">${p.etape==='r2'?'Signé et payé':'Passer à « '+nxt.t+' »'}</button>${p.etape==='r1'?'<button class="btn" data-move="gagne">Signé dès le R1</button>':''}<button class="btn" data-suivi>Follow-up…</button><button class="btn" data-perdu>Perdu</button>`:enSuivi?`<button class="btn primary" data-reprise>Reprendre le contact</button><button class="btn" data-perdu>Perdu</button>`:`${p.etape==='perdu'?'<button class="btn" data-suivi>Follow-up…</button>':''}<button class="btn" data-move="nouveau">Rouvrir</button>`}</div>`);
 }
 function formSheet(title,fields,submitLabel,onSubmit,extraTop){
   sheetId=null;
@@ -626,6 +640,43 @@ function openPerdu(p){
   <div class="sb"><div class="lines" style="padding-top:10px">${RAISONS.map(r=>`<button class="line raison" data-raison="${esc(r)}"><span class="l">${esc(r)}</span><span class="r">›</span></button>`).join('')}</div></div>
   <div class="sf"><button class="btn" data-open="${p.id}">Annuler</button></div>`);
 }
+// Follow-up : la situation du prospect + dans combien de temps on reprend des nouvelles
+function openSuivi(p){
+  const deja=p.etape==='suivi';
+  const DELAIS=[['2 sem.',14],['1 mois',30],['2 mois',61],['3 mois',91],['6 mois',182]].map(([t,n])=>[t,iso(d(n))]);
+  const defDate=deja&&p.next_date?p.next_date:iso(d(30));
+  const ACTS=['Prendre des nouvelles : a-t-il progressé ?','Reproposer un appel','Caler le R2','Lui envoyer une vidéo utile'];
+  const defAct=deja?(p.action||ACTS[0]):ACTS[0];
+  sheetId=null;
+  showSheet(`<div class="sh"><div class="avb">${ini(p.prenom)}</div><div><h3>Follow-up · ${esc(prenom(p.prenom))}</h3><small style="color:var(--muted)">pas prêt maintenant, on reprend des nouvelles plus tard</small></div>${X}</div>
+  <form class="sb form" id="sform">
+    <div class="field"><label for="s-sit">Sa situation</label><textarea class="inp" id="s-sit" rows="3" placeholder="Blessé à l'épaule, reprend en janvier. Intéressé par le coaching pour sa 1re compète.">${esc(deja?situation(p):'')}</textarea></div>
+    <div class="field"><label for="s-date">Le recontacter</label><input class="inp" id="s-date" type="date" value="${defDate}"><div class="quick fchips">${DELAIS.map(([t,v])=>`<button type="button" class="btn sm ${v===defDate?'on':''}" data-sdate="${v}">${t} <small style="color:var(--muted)">${fmtS(v)}</small></button>`).join('')}</div></div>
+    <div class="field"><label for="s-act">Pour</label><input class="inp" id="s-act" value="${esc(defAct)}"><div class="quick fchips">${ACTS.map(v=>`<button type="button" class="btn sm" data-sact="${esc(v)}">${esc(v)}</button>`).join('')}</div></div>
+  </form>
+  <div class="sf"><button class="btn" type="button" data-sback>Retour</button><button class="btn primary" form="sform" type="submit">${deja?'Enregistrer':'Mettre en follow-up'}</button></div>`);
+  sheet.querySelectorAll('[data-sdate]').forEach(b=>b.onclick=()=>{$('s-date').value=b.dataset.sdate;sheet.querySelectorAll('[data-sdate]').forEach(x=>x.classList.toggle('on',x===b))});
+  $('s-date').addEventListener('input',()=>sheet.querySelectorAll('[data-sdate]').forEach(x=>x.classList.toggle('on',x.dataset.sdate===$('s-date').value)));
+  sheet.querySelectorAll('[data-sact]').forEach(b=>b.onclick=()=>{$('s-act').value=b.dataset.sact});
+  sheet.querySelector('[data-sback]').onclick=()=>openSheet(p.id);
+  $('sform').addEventListener('submit',async e=>{e.preventDefault();
+    const sit=$('s-sit').value.trim(),dd=$('s-date').value||iso(d(30)),act=$('s-act').value.trim()||ACTS[0];
+    const from=p.etape;
+    try{
+      await upd('prospects',p.id,{etape:'suivi',chance:BASE.suivi,action:act,next_date:dd},p);
+      if(!deja)await addNote(p,`« ${etapeT(from)} » → « Follow-up »`);
+      await addNote(p,`Follow-up : ${sit||'—'} · à recontacter le ${fmtL(dd)}.`);
+    }catch(err){console.error(err);toast('Pas enregistré, réessaie');return}
+    render();openSheet(p.id);toast(`${prenom(p.prenom)} en follow-up · ${rel(dd)}`);
+  });
+  $('s-sit').focus();
+}
+// fin du follow-up : on reprend la conversation (retour en « Contacté », relance aujourd'hui)
+async function reprise(p){
+  await upd('prospects',p.id,{etape:'contacte',chance:BASE.contacte,action:p.action||'Prendre des nouvelles',next_date:TODAY},p);
+  await addNote(p,'« Follow-up » → « Contacté » : on reprend le contact.');
+  toast(`${prenom(p.prenom)} → Contacté · relance aujourd'hui`);render();openSheet(p.id);
+}
 async function moveTo(p,k,mode,raison){
   const from=p.etape;
   const patch={etape:k,chance:BASE[k]};
@@ -643,7 +694,7 @@ async function moveTo(p,k,mode,raison){
 }
 // retour à l'étape d'avant (clic par erreur) : si la dernière note est ce passage, on l'efface ; sinon on note le retour
 async function moveBack(p){
-  const i=ETAPES.findIndex(e=>e.k===p.etape);if(i<1||['gagne','perdu'].includes(p.etape))return;
+  const i=ETAPES.findIndex(e=>e.k===p.etape);if(i<1||FERME.includes(p.etape))return;
   const k=ETAPES[i-1].k,cur=p.etape;
   const patch={etape:k,chance:BASE[k],action:NEXT[k]||'',next_date:p.next_date&&diff(p.next_date)>=0?p.next_date:iso(d(2))};
   await upd('prospects',p.id,patch,p);
@@ -769,7 +820,7 @@ function asCtx(){
 }
 const asLien=m=>String(m||'').replace(/\[lien\]/gi,C.leadMagnet||'');
 function asBlock(){
-  const opts=`<option value="">Personne en particulier</option>${open_().length?`<optgroup label="Prospects">${open_().map(p=>`<option value="p:${p.id}" ${AS.sel==='p:'+p.id?'selected':''}>${esc(p.prenom)}${p.insta?' · @'+esc(p.insta):''} · ${etapeT(p.etape)}</option>`).join('')}</optgroup>`:''}${S.ig.length?`<optgroup label="À contacter sur Instagram">${S.ig.map(x=>`<option value="i:${x.id}" ${AS.sel==='i:'+x.id?'selected':''}>@${esc(x.handle)}${x.fait?' · contacté':''}</option>`).join('')}</optgroup>`:''}`;
+  const opts=`<option value="">Personne en particulier</option>${open_().length?`<optgroup label="Prospects">${[...open_(),...suivis()].map(p=>`<option value="p:${p.id}" ${AS.sel==='p:'+p.id?'selected':''}>${esc(p.prenom)}${p.insta?' · @'+esc(p.insta):''} · ${etapeT(p.etape)}</option>`).join('')}</optgroup>`:''}${S.ig.length?`<optgroup label="À contacter sur Instagram">${S.ig.map(x=>`<option value="i:${x.id}" ${AS.sel==='i:'+x.id?'selected':''}>@${esc(x.handle)}${x.fait?' · contacté':''}</option>`).join('')}</optgroup>`:''}`;
   const r=AS.res,L=r&&r.lecture;
   const tmp=t=>`<span class="tag ${t==='chaud'?'bad':t==='tiède'?'warn':'neutral'}">${esc(t)}</span>`;
   const out=AS.busy?`<p class="aswait"><span class="asdot"></span>L'IA lit la conversation… <span id="as-sec" class="num">${Math.round((Date.now()-AS.t0)/1000)} s</span><small>en général 20 à 40 secondes</small></p>`
@@ -1085,6 +1136,8 @@ document.addEventListener('click',async e=>{
   if(t.dataset.move){await moveTo(p,t.dataset.move);return}
   if(t.hasAttribute('data-back')){await moveBack(p);return}
   if(t.hasAttribute('data-perdu')){openPerdu(p);return}
+  if(t.hasAttribute('data-suivi')){openSuivi(p);return}
+  if(t.hasAttribute('data-reprise')){await reprise(p);return}
   if(t.dataset.raison){await moveTo(p,'perdu',null,t.dataset.raison);return}
   if(t.hasAttribute('data-paid')){if(t.dataset.sure){await addNote(p,'Paiement Stripe reçu.');await moveTo(p,'gagne','stripe')}else{t.dataset.sure='1';t.textContent='Confirmer : payé ?';t.style.color='var(--green)'}return}
   if(t.hasAttribute('data-paysur')){const o=offreOf(p);formSheet('Lien de paiement sur mesure',[{k:'nom',l:'Intitulé',req:true,v:o.nom+' · '+prenom(p.prenom)},{k:'prix',l:'Prix (€, en une fois)',type:'number',req:true,v:String(p.montant||o.prix)}],'Créer et envoyer',async g=>{const b=sheet.querySelector('[form=gform]');b.disabled=true;b.textContent='Création…';try{const r=await mkLien(g.nom,+g.prix);await upd('prospects',p.id,{montant:+g.prix},p);const m=payMsg(p,g.nom,+g.prix,payUrl(r.url,'p_'+p.id));if(p.tel)window.open(wa(p.tel,m),'_blank','noopener');else navigator.clipboard&&navigator.clipboard.writeText(m).catch(()=>{});await addNote(p,`Lien Stripe sur mesure envoyé : ${g.nom} · ${eur(+g.prix)} · ${r.url}`);render();openSheet(p.id);toast(p.tel?'Lien créé · WhatsApp ouvert':'Lien créé et copié')}catch(err){b.disabled=false;b.textContent='Créer et envoyer';toast(err.message)}});return}
