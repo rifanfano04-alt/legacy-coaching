@@ -400,14 +400,14 @@ function reelFiche(r){
   const mini=src?`<img class="rlmini" src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="rlmini none" aria-hidden="true">${ICON.reel}</span>`;
   const st=RLSTAT.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>`<span><b class="num">${nbK(r[k])}</b> ${t}</span>`).join('');
   return `<article class="rlf">
-    <a class="rlpl" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Voir le réel de @${esc(r.compte)} sur Instagram">${mini}<span class="rlplay" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></a>
+    <button class="rlpl" data-rlplay="${esc(r.id)}" aria-label="Lire le réel de @${esc(r.compte)}">${mini}<span class="rlplay" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></button>
     <div class="rlb">
       <div class="igh"><a class="h" href="${igUrl(r.compte)}" target="_blank" rel="noopener">@${esc(r.compte)}</a>${r.abo?`<span class="igm">${abo(r.abo)}</span>`:''}${r.cta?`<span class="tag bad">${esc(r.cta)}</span>`:''}</div>
       ${st?`<div class="rlst">${st}</div>`:''}
       ${r.sujet?`<p class="rlsuj">${esc(r.sujet)}</p>`:''}
       ${r.pourquoi?`<p class="rlwhy"><b>Pourquoi ça a marché</b> ${esc(r.pourquoi)}</p>`:''}
       ${r.adaptation?`<div class="rlad"><span class="k">Ton adaptation</span>${esc(r.adaptation)}</div>`:''}
-      <div class="igact"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ICON.ig} Voir le réel</a><button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}" title="Ajouter à « À tourner » dans Vidéos">Garder</button></div>
+      <div class="igact"><button class="btn sm" data-rlplay="${esc(r.id)}">▶ Lire</button><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram" title="Ouvrir sur Instagram">${ICON.ig}</a><button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}" title="Ajouter à « À tourner » dans Vidéos">Garder</button></div>
     </div></article>`;
 }
 function vReels(){
@@ -423,8 +423,22 @@ function vReels(){
     <div class="rlg">${todo.length?todo.slice(0,10).map(reelFiche).join(''):'<p class="empty">Plus rien à trier. Demande à Claude la récolte du jour : 10 nouveaux réels qui ont marché.</p>'}</div>
   </section>
   ${gard.length?`<section class="block"><div class="bh"><h2 class="t">Gardés</h2><span class="right"><a class="btn sm" href="#videos">Voir Vidéos</a></span></div>
-    <div class="lines">${gard.slice(0,12).map(r=>{const v=vid(r);return `<div class="line"><span class="l">${esc(v?v.titre:r.titre||r.sujet||'Réel')}<small>${fmtS(r.le)} · d'après @${esc(r.compte)}${v?' · '+STEPS[v.statut-1]:' · retiré de Vidéos'}</small></span><span class="r"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Modèle</a></span></div>`}).join('')}</div>
+    <div class="lines">${gard.slice(0,12).map(r=>{const v=vid(r);return `<div class="line"><span class="l">${esc(v?v.titre:r.titre||r.sujet||'Réel')}<small>${fmtS(r.le)} · d'après @${esc(r.compte)}${v?' · '+STEPS[v.statut-1]:' · retiré de Vidéos'}</small></span><span class="r"><button class="btn sm" data-rlplay="${esc(r.id)}">▶ Modèle</button></span></div>`}).join('')}</div>
   </section>`:''}`;
+}
+// Lecteur : le réel se lit dans le QG (lecteur officiel d'Instagram), avec la piste d'adaptation et Garder / Jeter dessous
+// r.vid = adresse de la vidéo relevée à la récolte : Instagram la change environ toutes les 30 h (oe = date de fin, en hexadécimal)
+const vidOk=r=>{const u=String(r.vid||'');if(!/^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//.test(u))return false;const m=u.match(/[?&]oe=([0-9A-Fa-f]+)/);return !m||parseInt(m[1],16)*1000>Date.now()+60e3};
+const vidSecours=r=>`<div class="rlexp">${miniSrc(r)?`<img src="${miniSrc(r)}" alt="">`:''}<p><b>La vidéo n'est plus lisible ici.</b> Instagram change son adresse chaque jour : demande à Claude la récolte du jour pour la remettre, ou ouvre-la sur Instagram (bouton en bas).</p></div>`;
+function lireReel(id){
+  const r=REELS().find(x=>x.id===id);if(!r)return;
+  const st=RLSTAT.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>`<b class="num">${nbK(r[k])}</b> ${t}`).join(' · ');
+  window.__rlSecours=vidSecours(r);
+  showSheet(`<div class="sh"><div style="min-width:0"><h3>@${esc(r.compte)}</h3><span class="sub">${st}</span></div>${X}</div>
+  <div class="sb rlsb"><div class="rlvid">${vidOk(r)?`<video src="${esc(r.vid)}" ${miniSrc(r)?`poster="${miniSrc(r)}"`:''} controls autoplay playsinline preload="auto" onerror="this.parentNode.innerHTML=window.__rlSecours"></video>`:vidSecours(r)}</div>
+    ${r.adaptation?`<div class="rlad"><span class="k">Ton adaptation</span>${esc(r.adaptation)}</div>`:''}
+    <div class="igact">${!r.statut?`<button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}">Garder</button>`:''}<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ICON.ig} Ouvrir sur Instagram</a></div>
+  </div>`);
 }
 // Trier un réel : on relit la liste en base juste avant (une récolte a pu arriver entre-temps)
 async function trierReel(id,statut){
@@ -433,9 +447,10 @@ async function trierReel(id,statut){
     let slug='r-'+(slugify(r.titre||r.sujet||r.compte)||'reel');slug=slug.slice(0,40);let n=2;const b=slug;while(S.videos.some(v=>v.slug===slug)||S.liens.some(l=>l.slug===slug))slug=b+'-'+n++;
     const v=await ins('videos',{slug,titre:(r.titre||r.sujet||'Réel d\'après @'+r.compte).slice(0,120),statut:1});S.videos.push(v);await setReg('types_contenus',{...TYPES(),[slug]:'reel'});r.video=slug;
   }
-  r.statut=statut;r.le=TODAY;delete r.img;if(statut==='jete')delete r.mini;
+  r.statut=statut;r.le=TODAY;delete r.img;if(statut==='jete')delete r.vid;if(statut==='jete')delete r.mini;
   S.reels=list;await setReg('reels_refaire',list);delete S.reg.reels_refaire;
   if(navigator.vibrate)try{navigator.vibrate(10)}catch(_){}
+  if(sheet.querySelector('.rlvid'))closeSheet();
   render();toast(statut==='garde'?'Gardé · ajouté à « À tourner »':'Jeté');
 }
 // Contenus : vidéos YouTube (lien /go/ traçable) et réels Instagram (les @ récoltés sont reliés au réel d'où ils viennent)
@@ -488,7 +503,7 @@ function vVideos(){
     <div class="mlist">${reels.map(v=>`<div class="mrow"><span class="t">${esc(v.titre)}</span><span class="e num">${v.sg} signé${v.sg>1?'s':''}</span><span class="s">${v.ats} @ · ${v.pr} prospect${v.pr>1?'s':''}</span></div>`).join('')}</div>`:'<p class="empty">Aucun réel publié. Ajoute une idée de réel juste en dessous.</p>'}
   </section>
   <section class="block"><div class="bh"><h2 class="t">À tourner, à monter</h2><span class="right"><button class="btn sm primary" data-newvideo>+ Idée</button></span></div>
-    <div class="lines">${enCours.map(v=>`<div class="line"><span class="l">${esc(v.titre)}<small>${isReel(v)?'Réel':'YouTube'} · ${STEPS[v.statut-1]}${(m=>m?` · <a href="${esc(m.url)}" target="_blank" rel="noopener">modèle @${esc(m.compte)}</a>`:'')(REELS().find(r=>r.video===v.slug))}</small></span><span class="r" style="display:flex;gap:10px;align-items:center">${steps(v)}<button class="btn sm" data-vstep="${esc(v.slug)}">${v.statut===3?'Publier':'Étape suivante'}</button><button class="btn sm" data-delvideo="${esc(v.slug)}" aria-label="Supprimer l'idée">✕</button></span></div>`).join('')||'<p class="empty">Rien en préparation.</p>'}</div>
+    <div class="lines">${enCours.map(v=>`<div class="line"><span class="l">${esc(v.titre)}<small>${isReel(v)?'Réel':'YouTube'} · ${STEPS[v.statut-1]}${(m=>m?` · <button class="lnkb" data-rlplay="${esc(m.id)}">▶ modèle @${esc(m.compte)}</button>`:'')(REELS().find(r=>r.video===v.slug))}</small></span><span class="r" style="display:flex;gap:10px;align-items:center">${steps(v)}<button class="btn sm" data-vstep="${esc(v.slug)}">${v.statut===3?'Publier':'Étape suivante'}</button><button class="btn sm" data-delvideo="${esc(v.slug)}" aria-label="Supprimer l'idée">✕</button></span></div>`).join('')||'<p class="empty">Rien en préparation.</p>'}</div>
   </section>
   <section class="block"><div class="bh"><h2>Derniers inscrits</h2></div>
     <div class="lines">${S.leads.slice(0,8).map(l=>{const p=S.prospects.find(x=>x.id===l.prospect_id);return `<div class="line"><span class="l">${p?`<button data-open="${p.id}" style="font-weight:500">${esc(p.prenom)}</button>`:esc(l.email||l.tel||'?')}<small>${fmtS(l.created_at.slice(0,10))} · via « ${esc(videoT(l.slug))} »</small></span><span class="r">${p?stPill(p.etape):''}</span></div>`}).join('')||'<p class="empty">Pas encore d\'inscrit.</p>'}</div>
@@ -628,7 +643,7 @@ function render(){
 // ---------- fiche / panneaux ----------
 const sheet=$('sheet'),scrim=$('scrim');
 function showSheet(h){sheet.innerHTML=h;sheet.classList.add('on');scrim.classList.add('on');sheet.setAttribute('aria-hidden','false')}
-function closeSheet(){sheet.classList.remove('on');scrim.classList.remove('on');sheet.setAttribute('aria-hidden','true');sheetId=null}
+function closeSheet(){sheet.querySelectorAll('iframe,video').forEach(f=>{try{f.pause&&f.pause()}catch(_){}f.remove()});sheet.classList.remove('on');scrim.classList.remove('on');sheet.setAttribute('aria-hidden','true');sheetId=null}
 const X='<button class="ic" data-close aria-label="Fermer" style="margin-left:auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2400)}
 function flash(p){const f=$('flash');$('flashname').textContent=p.prenom;$('flashsub').textContent=`${p.offre||''} · ${eur(p.montant)}`;f.classList.add('on');f.setAttribute('aria-hidden','false');setTimeout(()=>{f.classList.remove('on');f.setAttribute('aria-hidden','true')},reduced?600:1700)}
@@ -1112,6 +1127,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.filtre){filtre=t.dataset.filtre;render();return}
   if(t.dataset.copy!==undefined){navigator.clipboard&&navigator.clipboard.writeText(t.dataset.copy).then(()=>toast('Copié'),()=>toast('Sélectionne le texte pour le copier'));return}
   if(t.dataset.ig!==undefined){const x=S.ig.find(y=>y.id===t.dataset.ig);const fait=!x.fait;await upd('ig_comptes',x.id,{fait,fait_le:fait?TODAY:null},x);const nb=Math.max(0,dmToday()+(fait?1:-1));await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb;render();toast(fait?`@${x.handle} contacté · ${nb}/${OBJ_DM()}`:'Annulé');return}
+  if(t.dataset.rlplay!==undefined){lireReel(t.dataset.rlplay);return}
   if(t.dataset.rlgarde!==undefined||t.dataset.rljet!==undefined){if(t.disabled)return;t.disabled=true;try{await trierReel(t.dataset.rlgarde||t.dataset.rljet,t.dataset.rlgarde!==undefined?'garde':'jete')}catch(_){t.disabled=false}return}
   if(t.dataset.igenv!==undefined){const id=t.dataset.igenv;const m={...IGENV()};if(m[id])delete m[id];else m[id]=TODAY;await setReg('ig_envoi',m);render();return}
   if(t.dataset.igdel!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Retirer ?';t.style.color='var(--red)';return}const id=t.dataset.igdel;const x0=S.ig.find(y=>y.id===id);await del('ig_comptes',id);if(x0&&x0.fait&&x0.fait_le===TODAY){const nb=Math.max(0,dmToday()-1);await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb}/* un compte coché aujourd'hui puis retiré ne compte plus comme DM envoyé */S.ig=S.ig.filter(y=>y.id!==id);render();toast('Retiré de la liste');return}
