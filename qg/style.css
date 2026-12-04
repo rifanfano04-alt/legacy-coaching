@@ -662,3 +662,25 @@ button.rlpl{padding:0;border:0;background:none;cursor:pointer;font:inherit;color
 .fs.dmrow .bar{background:none}
 .fs.dmrow .l{color:var(--fg);font-weight:500}
 .hist table{min-width:640px}
+
+/* qg-v39 · barre Prospects, entonnoir à une barre, kanban R1/R2, pied de fiche */
+.cvue{gap:4px;padding:4px;border-radius:12px;background:#0f0f12;border:1px solid var(--line)}
+.cvue button{min-height:38px;padding:0 16px;border-radius:9px;font-weight:600;font-size:13px;letter-spacing:.01em}
+.cvue button.on{background:rgba(255,59,59,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,59,59,.38)}
+.cvue.per button{min-height:34px;padding:0 13px;font-weight:500;font-size:12.5px}
+.cvue.per button.on{background:#24242c;box-shadow:none}
+.perbar{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent)}
+.pernav{background:#0f0f12;border:1px solid var(--line);border-radius:12px;padding:2px 4px}
+.fs .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.05)}
+.fs .bar i{border-radius:99px}
+.fs .bar i[class^="st-"]{background:rgba(233,237,241,.6)}
+.fs .bar i.st-r1,.fs .bar i.st-r1f,.fs .bar i.st-r2c,.fs .bar i.st-r2{background:rgba(233,237,241,.85)}
+.fs .bar i.st-gagne{background:var(--red)}
+.fs .bar i.st-suivi,.fs .bar i.st-perdu{background:rgba(233,237,241,.22)}
+.fs .p{display:flex;justify-content:flex-end}
+.fs .p .tag{margin:0}
+.kb{grid-auto-columns:minmax(168px,1fr)}
+.kn .t{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.kn .t .tag{font-size:10.5px;padding:1px 6px}
+.sf{flex-wrap:wrap}
+.sf .btn{white-space:nowrap}
