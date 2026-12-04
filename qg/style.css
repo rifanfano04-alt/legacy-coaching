@@ -117,6 +117,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 @keyframes segin{from{opacity:0}to{opacity:1}}
 .ledx{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:8px;font-size:10px;color:var(--dim);text-align:center;text-transform:uppercase;letter-spacing:.04em}
 .ledx .cur{color:var(--fg)}
+.led [data-camo],.led [data-signmo],.ledx [data-camo],.ledx [data-signmo]{cursor:pointer}
+.led .col[role=button]{border-radius:3px;outline-offset:3px}
+@media (hover:hover){.led .col[role=button]:hover .seg{filter:brightness(1.35)}.led .col[role=button]:hover .seg:not(.on){background:#26262e}}
+.ledhint{margin:8px 0 0;font-size:11px;color:var(--dim);text-align:right}
 .led.sign .seg.on{background:rgba(255,199,64,.38)}
 .led.sign .cur .seg.on{background:var(--amber)}
 .ledv{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:3px;font-size:11px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}

@@ -154,21 +154,35 @@ const totMensuel=()=>S.athletes.reduce((s,a)=>{const x=mensuelDe(a);return s+(x?
 const NB_PREV=6;
 function aEncaisser(){const ms=Array.from({length:NB_PREV},(_,i)=>moisPlus(MOIS,i)),V=ms.map(()=>0),Q=ms.map(()=>[]),qui=[];let retard=0;const qR=[];
   S.athletes.forEach(a=>{const x=mensuelDe(a);if(!x)return;const P=x.paye||[],fin=a.fin?a.fin.slice(0,7):null;
-    if(x.plan){planMois(x).forEach((mo,i)=>{if(P.includes(mo))return;const m=+x.plan[i];if(mo<MOIS){retard+=m;qR.push(prenom(a.prenom))}const k=ms.indexOf(mo<MOIS?MOIS:mo);if(k>=0){V[k]+=m;Q[k].push(prenom(a.prenom))}});qui.push({a,t:`${planNbPaye(x)}/${x.plan.length} payé${planNbPaye(x)>1?'s':''} · reste ${eur(planReste(x))}`,m:planReste(x)})}
-    else{ms.forEach((mo,k)=>{if(P.includes(mo)||(fin&&mo>fin))return;const m=montantMois(x,mo);V[k]+=m;Q[k].push(prenom(a.prenom))});const nx=x.m2&&x.d2&&x.d2>MOIS?` · ${eur(x.m2)} dès ${nomMois(x.d2)}`:'';qui.push({a,t:`${eur(montantMois(x,MOIS))} par mois${nx}`,m:montantMois(x,MOIS)})}});
+    if(x.plan){planMois(x).forEach((mo,i)=>{if(P.includes(mo))return;const m=+x.plan[i];if(mo<MOIS){retard+=m;qR.push(prenom(a.prenom))}const k=ms.indexOf(mo<MOIS?MOIS:mo);if(k>=0){V[k]+=m;Q[k].push({p:prenom(a.prenom),m,r:mo<MOIS?mo:''})}});qui.push({a,t:`${planNbPaye(x)}/${x.plan.length} payé${planNbPaye(x)>1?'s':''} · reste ${eur(planReste(x))}`,m:planReste(x)})}
+    else{ms.forEach((mo,k)=>{if(P.includes(mo)||(fin&&mo>fin))return;const m=montantMois(x,mo);V[k]+=m;Q[k].push({p:prenom(a.prenom),m})});const nx=x.m2&&x.d2&&x.d2>MOIS?` · ${eur(x.m2)} dès ${nomMois(x.d2)}`:'';qui.push({a,t:`${eur(montantMois(x,MOIS))} par mois${nx}`,m:montantMois(x,MOIS)})}});
   return {ms,V,Q,tot:V.reduce((a,b)=>a+b,0),retard,qR:[...new Set(qR)],qui:qui.sort((p,q)=>q.m-p.m)}}
 function aEncaisserBlock(){const E=aEncaisser(),mx=Math.max(1,...E.V);
-  const led=E.V.map((v,i)=>{const n=v?Math.max(1,Math.round(v/mx*14)):0;return `<div class="col ${i===0?'cur':''}" title="${nomMois(E.ms[i])} : ${eur(v)}${E.Q[i].length?' · '+[...new Set(E.Q[i])].join(', '):''}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''}" style="animation-delay:${(i*14+s)*6}ms"></i>`).join('')}</div>`}).join('');
+  const led=E.V.map((v,i)=>{const n=v?Math.max(1,Math.round(v/mx*14)):0;return `<div class="col ${i===0?'cur':''}" data-signmo="${E.ms[i]}" role="button" tabindex="0" aria-label="Détail de ${nomMois(E.ms[i])} : ${eur(v)}" title="${nomMois(E.ms[i])} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''}" style="animation-delay:${(i*14+s)*6}ms"></i>`).join('')}</div>`}).join('');
   return `<div class="bh" style="margin-top:26px"><h2>Argent signé · à encaisser</h2><span class="right"><span class="badge plain">${NB_PREV} mois</span></span></div>
       <div class="bignum">${num(E.tot,' €')}</div><p style="margin:4px 0 0;font-size:13px;color:var(--muted)">${E.tot?`signé, pas encore reçu, d'ici ${nomMois(E.ms[NB_PREV-1])}${E.retard?` · <span style="color:var(--red)">${eur(E.retard)} en retard (${E.qR.map(esc).join(', ')})</span>`:''}`:'Rien à encaisser : tout ce qui est signé est payé.'}</p>
-      ${E.tot?`<div class="led sign">${led}</div><div class="ledx">${E.ms.map((mo,i)=>`<span class="${i===0?'cur':''}">${new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'short'}).replace(/\.$/,'')}</span>`).join('')}</div><div class="ledv">${E.V.map((v,i)=>`<span class="${i===0?'cur':''}">${v?num(v):'–'}</span>`).join('')}</div>`:''}
+      ${E.tot?`<div class="led sign">${led}</div><div class="ledx">${E.ms.map((mo,i)=>`<span class="${i===0?'cur':''}" data-signmo="${mo}">${new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'short'}).replace(/\.$/,'')}</span>`).join('')}</div><div class="ledv">${E.V.map((v,i)=>`<span class="${i===0?'cur':''}">${v?num(v):'–'}</span>`).join('')}</div>`:''}
       ${E.qui.length?`<div class="lines" style="margin-top:14px">${E.qui.map(q=>`<div class="line"><span class="l">${esc(q.a.prenom.replace(/^./,c=>c.toUpperCase()))}</span><span class="r num">${q.t}</span></div>`).join('')}</div>`:''}`}
 function mensuelsBlock(seulDus){
   const L=duMois().filter(d=>!seulDus||(!d.paye&&diff(d.dt)<=3));
   if(!L.length)return seulDus?'':'<p class="empty">Aucun paiement en plusieurs fois ni athlète payé au mois.</p>';
   return `<div class="lines">${L.map(d=>`<div class="line"><span class="l">${esc(d.a.prenom)}<small>${eur(d.m)}${d.x.plan?` · paiement ${d.n}/${d.x.plan.length}`:''} · ${nomMois(d.mo)} · le ${+d.dt.slice(8)}${d.x.plan?(()=>{const k=d.paye?d.n:d.n;const nx=k<d.x.plan.length?d.x.plan[k]:0;return d.paye&&nx?` · puis ${eur(nx)} en ${nomMois(moisPlus(d.x.d0,k))}`:` · reste ${eur(planReste(d.x))}`})():''}${d.x.m2&&d.x.d2>MOIS?` · puis ${eur(d.x.m2)} dès ${nomMois(d.x.d2)}`:''}</small></span><span class="r quick">${d.paye?'<span class="tag up">Reçu</span>':`<span class="tag ${diff(d.dt)<0?'bad':diff(d.dt)<=3?'warn':'neutral'}">${diff(d.dt)<0?'en retard':rel(d.dt)}</span><button class="btn sm primary" data-recu="${d.a.id}" data-mo="${d.mo}">Reçu</button>`}</span></div>`).join('')}</div>`;
 }
-const hist12=()=>{const out=[];for(let i=11;i>=0;i--){const x=new Date(T0.getFullYear(),T0.getMonth()-i,1);out.push({m:x.toLocaleDateString('fr-FR',{month:'short'}).replace('.',''),v:caMois(x.getFullYear(),x.getMonth())})}return out};
+// Détail d'un mois (qg-v44) : ventes reçues (CA) ou argent signé à venir
+const moisLong=mo=>{const t=new Date(mo+'-15T12:00:00').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return t.charAt(0).toUpperCase()+t.slice(1)};
+function detailCA(mo){const L=S.ventes.filter(v=>(v.date||'').slice(0,7)===mo).sort((p,q)=>p.date.localeCompare(q.date)),tot=L.reduce((s,v)=>s+(+v.montant||0),0),av=moisPlus(mo,-1),tav=S.ventes.filter(v=>(v.date||'').slice(0,7)===av).reduce((s,v)=>s+(+v.montant||0),0);
+  const ty=v=>/^(Mensualité|Paiement \d)/.test(v.offre||'')?'mens':'une',t1=L.filter(v=>ty(v)==='une').reduce((s,v)=>s+(+v.montant||0),0),t2=tot-t1,d=tot-tav;
+  showSheet(`<div class="sh"><div class="avb">€</div><div><h3>${moisLong(mo)}</h3><p class="sub" style="margin:2px 0 0">Chiffre d'affaires · argent reçu</p></div>${X}</div>
+  <div class="sb"><div class="bignum">${num(tot,' €')}</div><p style="margin:4px 0 14px;font-size:13px;color:var(--muted)">${L.length} paiement${L.length>1?'s':''}${tav||tot?` · <span style="color:${d>=0?'var(--green)':'var(--red)'}">${d>=0?'+':'−'}${eur(Math.abs(d))}</span> vs ${nomMois(av)}`:''}${t1&&t2?` · ${eur(t1)} en une fois, ${eur(t2)} en mensualités`:''}</p>
+  ${L.length?`<div class="lines">${L.map(v=>`<div class="line"><span class="l">${esc(v.prenom||'Sans nom')}<small>${[fmtS(v.date),v.offre,v.mode].filter(Boolean).map(esc).join(' · ')}</small></span><span class="r num">${eur(v.montant)}</span></div>`).join('')}</div>`:'<p class="empty">Aucun paiement reçu ce mois-là.</p>'}
+  <div style="margin-top:16px"><button class="btn sm" data-goventes>Toutes les ventes</button></div></div>`)}
+function detailSigne(mo){const E=aEncaisser(),k=E.ms.indexOf(mo);if(k<0)return;const L=E.Q[k].slice().sort((p,q)=>q.m-p.m);
+  showSheet(`<div class="sh"><div class="avb">€</div><div><h3>${moisLong(mo)}</h3><p class="sub" style="margin:2px 0 0">Argent signé · à encaisser</p></div>${X}</div>
+  <div class="sb"><div class="bignum">${num(E.V[k],' €')}</div><p style="margin:4px 0 14px;font-size:13px;color:var(--muted)">pas encore reçu · « Reçu » dans Mensualités quand l'argent arrive</p>
+  ${L.length?`<div class="lines">${L.map(q=>`<div class="line"><span class="l">${esc(q.p.replace(/^./,c=>c.toUpperCase()))}${q.r?`<small style="color:var(--red)">en retard · prévu en ${nomMois(q.r)}</small>`:''}</span><span class="r num">${eur(q.m)}</span></div>`).join('')}</div>`:'<p class="empty">Rien de prévu ce mois-là.</p>'}</div>`)}
+document.addEventListener('click',e=>{if(e.target.closest('[data-goventes]')){closeSheet();location.hash='ventes';return}const c=e.target.closest('[data-camo],[data-signmo]');if(!c)return;c.dataset.camo?detailCA(c.dataset.camo):detailSigne(c.dataset.signmo)});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const c=e.target.closest&&e.target.closest('[data-camo],[data-signmo]');if(!c)return;e.preventDefault();c.click()});
+const hist12=()=>{const out=[];for(let i=11;i>=0;i--){const x=new Date(T0.getFullYear(),T0.getMonth()-i,1);out.push({m:x.toLocaleDateString('fr-FR',{month:'short'}).replace('.',''),mo:x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'),v:caMois(x.getFullYear(),x.getMonth())})}return out};
 const dayEv=dIso=>S.agenda.filter(e=>e.d===dIso).concat(ggDay(dIso)).sort((a,b)=>(a.h||'').localeCompare(b.h||''));
 const propos=dIso=>{if(diff(dIso)<0||new Date(dIso+'T12:00:00').getDay()===0)return[];const evs=dayEv(dIso);return PLAGES().filter(pl=>!evs.some(e=>e.kind===pl.kind)&&!evs.some(e=>e.h&&e.e&&e.h<pl.e&&e.e>pl.h))};
 const fill=(s,p)=>String(s).replace(/\{prénom\}/g,p?prenom(p.prenom):'').replace(/\{vidéo\}/g,p&&p.video_slug?videoT(p.video_slug):'la vidéo');
@@ -283,7 +297,7 @@ function vDash(){
   const leads7=S.prospects.filter(p=>diff(p.created_at.slice(0,10))>=-7).length;
   const todo=late(), H=hist12(), vals=H.map(x=>x.v), mx=Math.max(OBJ()*1.2,...vals,1);
   const objSeg=Math.max(1,Math.round(OBJ()/mx*14));
-  const led=vals.map((v,i)=>{const n=Math.round(v/mx*14);return `<div class="col ${i===11?'cur':''}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''} ${s===objSeg-1?'obj':''}" style="animation-delay:${(i*14+s)*4}ms"></i>`).join('')}</div>`}).join('');
+  const led=vals.map((v,i)=>{const n=Math.round(v/mx*14);return `<div class="col ${i===11?'cur':''}" data-camo="${H[i].mo}" role="button" tabindex="0" aria-label="Détail de ${nomMois(H[i].mo)} : ${eur(v)}" title="${nomMois(H[i].mo)} : ${eur(v)}">${Array.from({length:14},(_,s)=>`<i class="seg ${s<n?'on':''} ${s===objSeg-1?'obj':''}" style="animation-delay:${(i*14+s)*4}ms"></i>`).join('')}</div>`}).join('');
   const srcs=Object.keys(SRC).map(k=>({k,n:S.prospects.filter(p=>p.source===k).length,w:S.prospects.filter(p=>p.source===k&&p.etape==='gagne').length})).sort((a,b)=>b.n-a.n);
   const smax=Math.max(1,...srcs.map(s=>s.n));
   const renouv=S.athletes.filter(a=>a.fin&&diff(a.fin)<=14).sort((a,b)=>a.fin.localeCompare(b.fin));
@@ -301,7 +315,7 @@ function vDash(){
   <div class="split">
     <section class="block"><div class="bh"><h2>Chiffre d'affaires</h2><span class="right"><span class="badge plain">12 mois</span></span></div>
       <div class="bignum">${num(vals.reduce((a,b)=>a+b,0),' €')}</div>
-      <div class="led">${led}</div><div class="ledx">${H.map((x,i)=>`<span class="${i===11?'cur':''}">${x.m}</span>`).join('')}</div>
+      <div class="led">${led}</div><div class="ledx">${H.map((x,i)=>`<span class="${i===11?'cur':''}" data-camo="${x.mo}">${x.m}</span>`).join('')}</div><p class="ledhint">Touche un mois pour voir le détail</p>
       ${aEncaisserBlock()}
     </section>
     <section class="block"><div class="bh"><h2>D'où viennent les prospects</h2><span class="right sub">${S.prospects.length} au total</span></div>
