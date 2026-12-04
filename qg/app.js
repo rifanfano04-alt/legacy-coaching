@@ -848,6 +848,61 @@ function carteK(p){
   const c=aConf(p),r=c?rdvDe(p):null,late=p.next_date&&diff(p.next_date)<0,today=p.next_date&&diff(p.next_date)===0;
   return `<div class="kc${c?' conf':''}"><button class="kn" data-open="${p.id}"><span class="t">${esc(p.prenom)}</span>${c?`<span class="s"><b>${p.etape==='r1'?'R1':'R2'} ${rel(r.d)}${r.h?' · '+r.h:''}</b> · il a eu lieu ?</span>`:`<span class="s">${esc(p.action||NEXT[p.etape]||'')}</span>`}${!c&&p.next_date?`<span class="d ${late?'bad':today?'warn':''}">${late?'En retard · ':''}${['r1','r2c'].includes(p.etape)?fmtJ(p.next_date):rel(p.next_date)}</span>`:''}</button>${c?`<span class="quick"><button class="btn sm" data-cfait="${p.id}">Fait</button><button class="btn sm" data-clapin="${p.id}">Pas venu</button></span>`:''}</div>`;
 }
+// ---------- périodes : semaine / mois / 3 mois / depuis le début ----------
+let crmPer=(()=>{try{return localStorage.qgCrmPer||'semaine'}catch(_){return 'semaine'}})(),perOff=0;
+const PERS=[['semaine','Semaine'],['mois','Mois'],['3mois','3 mois'],['tout','Tout']];
+const moisC=x=>x.toLocaleDateString('fr-FR',{month:'short'}).replace('.','');
+function fenetre(mode,off){
+  if(mode==='semaine'){const m=monday(off),e=new Date(m);e.setDate(m.getDate()+6);const a=iso(m),b=iso(e);return {a,b,lab:off===0?'Cette semaine':off===-1?'La semaine dernière':'Semaine du '+fmtS(a),sub:fmtS(a)+' → '+fmtS(b),court:fmtS(a),avant:'la semaine d\'avant'}}
+  if(mode==='mois'){const m=new Date(T0.getFullYear(),T0.getMonth()+off,1,12),e=new Date(m.getFullYear(),m.getMonth()+1,0,12);const L=m.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return {a:iso(m),b:iso(e),lab:off===0?'Ce mois-ci':L.charAt(0).toUpperCase()+L.slice(1),sub:off===0?L:'',court:moisC(m)+(m.getFullYear()!==T0.getFullYear()?' '+m.getFullYear():''),avant:'le mois d\'avant'}}
+  const m=new Date(T0.getFullYear(),T0.getMonth()+off*3-2,1,12),e=new Date(T0.getFullYear(),T0.getMonth()+off*3+1,0,12);
+  return {a:iso(m),b:iso(e),lab:off===0?'Ces 3 derniers mois':moisC(m)+' → '+moisC(e)+' '+e.getFullYear(),sub:off===0?moisC(m)+' → '+moisC(e)+' '+e.getFullYear():'',court:moisC(m)+'–'+moisC(e),avant:'les 3 mois d\'avant'};
+}
+// ce qui s'est passé, daté : chaque passage d'étape (d'après l'historique), une fois par jour et par prospect
+const EVL={'Premier message':'nouveau','Lead magnet envoyé':'contacte','R1 proposé':'r1p','R1 calé':'r1','R1 · découverte':'r1','R1 fait':'r1f','R2 proposé':'r2p','R2 calé':'r2c','R2 · offre':'r2c','R2 fait':'r2','Signé':'gagne','À recontacter':'suivi','Follow-up':'suivi','Perdu':'perdu'};
+function evts(p){
+  const E=new Set(),add=(k,x)=>{if(x)E.add(k+'|'+x)};
+  add('nouveau',(p.created_at||'').slice(0,10));if(p.lm_envoye)add('contacte',p.lm_envoye);
+  for(const n of notesOf(p)){const t=n.t;
+    if(/^R1 : pas venu/.test(t)){add('lapin1',n.d);continue}if(/^R2 : pas venu/.test(t)){add('lapin2',n.d);continue}
+    if(/^Retour de|on reprend le contact/.test(t))continue;
+    if(/^R1 calé/.test(t))add('r1',n.d);if(/^R2 calé/.test(t))add('r2c',n.d);
+    const m=t.match(/^« [^»]+ » → « ([^»]+) »/);if(m&&EVL[m[1]])add(EVL[m[1]],n.d)}
+  return [...E].map(x=>{const [k,dd]=x.split('|');return {k,d:dd}});
+}
+function compteur(){
+  const EV=S.prospects.flatMap(evts);
+  const n=(k,w)=>EV.filter(e=>e.k===k&&e.d>=w.a&&e.d<=w.b).length;
+  const ca=w=>S.ventes.filter(v=>v.date>=w.a&&v.date<=w.b).reduce((s,v)=>s+(+v.montant||0),0);
+  return {n,ca};
+}
+function delta(a,b,avant){if(a===b)return `<span class="tag neutral" title="pareil que ${avant}">=</span>`;return `<span class="tag ${a>b?'up':'bad'}" title="${b} ${avant}">${a>b?'+':'−'}${Math.abs(a-b)}</span>`}
+function vPeriode(){
+  const w=fenetre(crmPer,perOff),wp=fenetre(crmPer,perOff-1),{n,ca}=compteur();
+  const r1=n('r1',w),r1f=n('r1f',w),l1=n('lapin1',w),r2c=n('r2c',w),r2f=n('r2',w),l2=n('lapin2',w),sg=n('gagne',w);
+  const K=(lab,k,sub)=>`<div class="kpi"><span class="lab">${lab}${delta(n(k,w),n(k,wp),wp.avant)}</span><span class="val">${n(k,w)}</span><span class="sub">${sub}</span></div>`;
+  const ST=[...FLUX,'gagne'].map(k=>({k,t:etapeT(k),a:n(k,w),b:n(k,wp)})).concat([{k:'suivi',t:'Mis à recontacter',a:n('suivi',w),b:n('suivi',wp)},{k:'perdu',t:'Perdus',a:n('perdu',w),b:n('perdu',wp)}]);
+  const mx=Math.max(1,...ST.map(x=>Math.max(x.a,x.b)));
+  const NH=crmPer==='semaine'?8:crmPer==='mois'?6:4,H=[];for(let i=0;i<NH;i++)H.push(fenetre(crmPer,perOff-i));
+  const COLS=[['nouveau','1ers msg'],['contacte','LM'],['r1','R1 calés'],['r1f','R1 faits'],['r2c','R2 calés'],['r2','R2 faits'],['gagne','Signés']];
+  return `<div class="kpis ck">
+    ${K('Premiers messages','nouveau',`${n('contacte',w)} lead magnet${n('contacte',w)>1?'s':''} envoyé${n('contacte',w)>1?'s':''}`)}
+    ${K('R1 calés','r1',`${r1f} fait${r1f>1?'s':''} · ${l1} pas venu${l1>1?'s':''}${r1f+l1?' · présence '+pc(r1f,r1f+l1):''}`)}
+    ${K('R2 calés','r2c',`${r2f} fait${r2f>1?'s':''} · ${l2} pas venu${l2>1?'s':''}${r2f+l2?' · présence '+pc(r2f,r2f+l2):''}`)}
+    ${K('Signés','gagne',`${eur(ca(w))} encaissés${r2f?' · closing '+pc(sg,r2f):''}`)}</div>
+  <section class="block"><div class="bh"><h2 class="t">Ce qui s'est passé · ${esc(w.lab.charAt(0).toLowerCase()+w.lab.slice(1))}</h2><span class="sub" style="color:var(--muted);font-size:12px">en gris : ${esc(wp.avant)}</span></div>
+    <div class="fun">${ST.map(x=>`<button class="fs fp" data-cetape="${x.k}" title="Voir la liste « ${esc(etapeT(x.k))} »"><span class="l">${esc(x.t)}</span><span class="bar"><i class="st-${x.k}" style="width:${x.a?Math.max(2,x.a/mx*100):0}%"></i><u style="width:${x.b?Math.max(2,x.b/mx*100):0}%"></u></span><span class="n num">${x.a}</span><span class="p num">${x.b}</span></button>`).join('')}</div></section>
+  <section class="block"><div class="bh"><h2 class="t">${crmPer==='semaine'?'Tes 8 dernières semaines':crmPer==='mois'?'Tes 6 derniers mois':'Tes 4 derniers trimestres'}</h2></div>
+    <div class="hist"><table><thead><tr><th>${crmPer==='semaine'?'Semaine du':'Période'}</th>${COLS.map(c=>`<th class="r">${c[1]}</th>`).join('')}<th class="r">Encaissé</th></tr></thead><tbody>
+    ${H.map((h,i)=>`<tr class="${i===0?'on':''}" data-perhist="${perOff-i}"><td>${esc(h.court)}</td>${COLS.map(c=>{const v=n(c[0],h);return `<td class="r num${v?'':' z'}">${v}</td>`}).join('')}<td class="r num${ca(h)?'':' z'}">${ca(h)?eur(ca(h)):'—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+// une ligne de l'historique : on affiche cette période-là
+document.addEventListener('click',e=>{const r=e.target.closest('[data-perhist]');if(!r)return;perOff=+r.dataset.perhist;render();window.scrollTo({top:0,behavior:reduced?'auto':'smooth'})});
+function perBar(){
+  const w=fenetre(crmPer,perOff);
+  return `<div class="perbar"><div class="cvue per" role="tablist" aria-label="Période">${PERS.map(([k,t])=>`<button role="tab" aria-selected="${crmPer===k}" class="${crmPer===k?'on':''}" data-per="${k}">${t}</button>`).join('')}</div>
+  ${crmPer!=='tout'?`<div class="pernav"><button class="ic" data-peroff="-1" aria-label="Période d'avant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button><span class="pl"><b>${esc(w.lab)}</b>${w.sub?`<small>${esc(w.sub)}</small>`:''}</span><button class="ic" data-peroff="1" aria-label="Période d'après" ${perOff>=0?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>${perOff<0?'<button class="btn sm" data-peroff="0">Revenir à aujourd\'hui</button>':''}</div>`:''}</div>`;
+}
 function vClosing(){
   const all=S.prospects,A=all.map(p=>[p,atteint(p)]);
   const nb=i=>A.filter(([p,r])=>r>=i).length,sig=all.filter(p=>p.etape==='gagne');
@@ -855,13 +910,13 @@ function vClosing(){
   const r1f=nb(4),l1=nbLapins('R1'),r2f=A.filter(([p,r])=>r>=7||p.etape==='gagne').length,l2=nbLapins('R2');
   const conf=open_().filter(aConf),suiv=suivis(),dus=suiv.filter(p=>p.next_date&&diff(p.next_date)<=0).length;
   const parCol=k=>open_().filter(p=>p.etape===k).sort((a,b)=>(aConf(b)-aConf(a))||(a.next_date||'9').localeCompare(b.next_date||'9'));
-  return `<div class="kpis ck"><div class="kpi"><span class="lab">En cours</span><span class="val">${open_().length}</span><span class="sub">${open_().filter(p=>R1R2.includes(p.etape)).length} en rendez-vous</span></div>
+  const P_=crmPer!=='tout';
+  return `${perBar()}${conf.length?`<section class="block conf"><div class="bh"><h2 class="t">Rendez-vous passés : ils ont eu lieu ?</h2><span class="badge">${conf.length}</span></div><div class="lines">${conf.map(relLine).join('')}</div></section>`:''}${P_?vPeriode():''}${P_?'':`<div class="kpis ck"><div class="kpi"><span class="lab">En cours</span><span class="val">${open_().length}</span><span class="sub">${open_().filter(p=>R1R2.includes(p.etape)).length} en rendez-vous</span></div>
     <div class="kpi"><span class="lab">Présence aux R1</span><span class="val">${pc(r1f,r1f+l1)}</span><span class="sub">${r1f} faits · ${l1} pas venu${l1>1?'s':''}</span></div>
     <div class="kpi"><span class="lab">Présence aux R2</span><span class="val">${pc(r2f,r2f+l2)}</span><span class="sub">${r2f} faits · ${l2} pas venu${l2>1?'s':''}</span></div>
-    <div class="kpi"><span class="lab">Closing</span><span class="val">${pc(sig.length,r2f)}</span><span class="sub">${sig.length} signé${sig.length>1?'s':''} sur ${r2f} R2 faits</span></div></div>
-  ${conf.length?`<section class="block conf"><div class="bh"><h2 class="t">Rendez-vous passés : ils ont eu lieu ?</h2><span class="badge">${conf.length}</span></div><div class="lines">${conf.map(relLine).join('')}</div></section>`:''}
-  <section class="block"><div class="bh"><h2 class="t">Du premier message à la signature</h2><span class="sub" style="color:var(--muted);font-size:12px">combien sont arrivés au moins jusqu'à chaque étape</span></div>
-    <div class="fun">${steps.map((s,i)=>`<button class="fs" data-cetape="${s.k}" title="Voir la liste « ${esc(s.t)} »"><span class="l">${esc(s.t)}</span><span class="bar"><i class="st-${s.k}" style="width:${Math.max(2,s.n/mx*100)}%"></i></span><span class="n num">${s.n}</span><span class="p num">${i?pc(s.n,steps[i-1].n):''}</span></button>`).join('')}</div></section>
+    <div class="kpi"><span class="lab">Closing</span><span class="val">${pc(sig.length,r2f)}</span><span class="sub">${sig.length} signé${sig.length>1?'s':''} sur ${r2f} R2 faits</span></div></div>`}
+  ${P_?'':`<section class="block"><div class="bh"><h2 class="t">Du premier message à la signature</h2><span class="sub" style="color:var(--muted);font-size:12px">combien sont arrivés au moins jusqu'à chaque étape</span></div>
+    <div class="fun">${steps.map((s,i)=>`<button class="fs" data-cetape="${s.k}" title="Voir la liste « ${esc(s.t)} »"><span class="l">${esc(s.t)}</span><span class="bar"><i class="st-${s.k}" style="width:${Math.max(2,s.n/mx*100)}%"></i></span><span class="n num">${s.n}</span><span class="p num">${i?pc(s.n,steps[i-1].n):''}</span></button>`).join('')}</div></section>`}
   <section class="block"><div class="bh"><h2 class="t">En cours</h2><span class="badge plain">${open_().length}</span></div>
     <div class="kb">${FLUX.map(k=>{const L=parCol(k);return `<div class="kcol"><div class="kh"><span class="pill st-${k}">${etapeT(k)}</span><span class="num">${L.length}</span></div><div class="kl">${L.map(carteK).join('')||'<p class="kv0">—</p>'}</div></div>`}).join('')}</div></section>
   <div class="kout"><button class="ko" data-cetape="gagne"><span class="pill st-gagne">Signé</span><b class="num">${sig.length}</b><small>${eur(sig.reduce((s,p)=>s+p.montant,0))} encaissés</small></button>
@@ -1301,6 +1356,8 @@ document.addEventListener('click',async e=>{
   if(t.dataset.delscript){const id=t.dataset.delscript;await del('messages_types',id);S.scripts=S.scripts.filter(x=>x.id!==id);render();return}
   if(t.dataset.cfait){const x=S.prospects.find(y=>y.id===t.dataset.cfait);if(x)await rdvFait(x);return}
   if(t.dataset.clapin){const x=S.prospects.find(y=>y.id===t.dataset.clapin);if(x)await lapin(x);return}
+  if(t.dataset.per){crmPer=t.dataset.per;perOff=0;try{localStorage.qgCrmPer=crmPer}catch(_){}render();return}
+  if(t.dataset.peroff!==undefined){const v=+t.dataset.peroff;perOff=v===0?0:Math.min(0,perOff+v);render();return}
   if(t.dataset.cvue){crmVue=t.dataset.cvue;try{localStorage.qgCrmVue=crmVue}catch(_){}render();return}
   if(t.dataset.cetape){crmVue='liste';filtre=t.dataset.cetape;render();window.scrollTo(0,0);return}
   // ---- actions sur la fiche ouverte ----

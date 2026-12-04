@@ -576,7 +576,7 @@ button.rlpl{padding:0;border:0;background:none;cursor:pointer;font:inherit;color
 .fs .l{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fs .bar{height:10px;border-radius:3px;background:#1a1a20;overflow:hidden}
 .fs .bar i{display:block;height:100%;border-radius:3px;transition:width .5s cubic-bezier(.2,.8,.2,1)}
-.fs .bar i.st-nouveau{background:#3a3a46}
+.fs .bar i.st-nouveau{background:var(--muted)}
 .fs .bar i.st-contacte{background:var(--blue)}
 .fs .bar i.st-r1p,.fs .bar i.st-r1,.fs .bar i.st-r1f{background:var(--amber)}
 .fs .bar i.st-r2p,.fs .bar i.st-r2c,.fs .bar i.st-r2{background:#ffab7a}
@@ -622,4 +622,40 @@ button.rlpl{padding:0;border:0;background:none;cursor:pointer;font:inherit;color
   .block.conf .btn.sm,.kc .quick .btn{min-height:44px}
   .block.conf .line .name{min-height:44px;display:inline-flex;align-items:center}
   .fs{min-height:44px}
+}
+
+/* ---- périodes du tableau de closing ---- */
+.perbar{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line)}
+.cvue.per{margin:0}
+.pernav{display:flex;align-items:center;gap:6px}
+.pernav .ic{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+.pernav .ic:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+.pernav .ic:disabled{opacity:.3;cursor:default}
+.pernav .ic svg{width:16px;height:16px}
+.pernav .pl{display:flex;flex-direction:column;min-width:150px;text-align:center}
+.pernav .pl b{font-weight:600;font-size:13.5px}
+.pernav .pl small{color:var(--dim);font-size:11.5px}
+.fs.fp .bar{height:auto;display:flex;flex-direction:column;gap:3px;background:none;overflow:visible}
+.fs.fp .bar i{height:8px}
+.fs.fp .bar u{display:block;height:3px;border-radius:2px;background:#3a3a46;text-decoration:none}
+.fs .bar i.st-suivi{background:var(--violet)}
+.fs .bar i.st-perdu{background:#5a5a66}
+.fs.fp .p{color:var(--dim)}
+.hist{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.hist table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:560px}
+.hist th{color:var(--dim);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hist td{padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hist .r{text-align:right}
+.hist .z{color:var(--dim)}
+.hist tr[data-perhist]{cursor:pointer}
+.hist tbody tr:hover{background:var(--hover)}
+.hist tr.on td{color:var(--fg);font-weight:600}
+.hist tr.on td:first-child{box-shadow:inset 2px 0 0 var(--red)}
+@media (max-width:860px){
+  .perbar{padding:12px max(18px,env(safe-area-inset-left,0px))}
+  .cvue.per{display:flex;width:100%}
+  .cvue.per button{flex:1;padding:0 6px}
+  .pernav{width:100%;justify-content:space-between}
+  .pernav .ic{width:44px;height:44px}
+  .hist td{padding:12px 8px}
 }
