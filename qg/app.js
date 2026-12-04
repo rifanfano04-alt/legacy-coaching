@@ -50,7 +50,7 @@ async function del(table,id){await q(T(table).delete().eq('id',id))}
 async function setReg(cle,valeur){await q(T('reglages').upsert({cle,valeur}));S.reg[cle]=valeur}
 
 async function loadAll(){
-  const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co,pf]=await Promise.all([
+  const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co,pf,rr]=await Promise.all([
     q(T('prospects').select('*').order('created_at',{ascending:false})),
     q(T('notes').select('*').order('created_at',{ascending:false})),
     q(T('ig_comptes').select('*').order('created_at',{ascending:true})),
@@ -61,14 +61,15 @@ async function loadAll(){
     q(T('athletes').select('*').order('fin',{ascending:true})),
     q(T('ventes').select('*').order('date',{ascending:false})),
     q(T('agenda').select('*')),
-    q(T('reglages').select('*').not('cle','in','(transfos,ig_profils)')),   // les photos de transfos sont chargées à part (lourdes), les profils IG aussi
+    q(T('reglages').select('*').not('cle','in','(transfos,ig_profils,reels_refaire)')),   // les photos de transfos sont chargées à part (lourdes), les profils IG aussi
     q(T('offres').select('*').order('ordre')),
     q(T('messages_types').select('*').order('ordre')),
     T('liens').select('*').order('created_at').then(r=>r.error?[]:r.data||[]),
     T('contrats').select('id,prospect_id,created_at,signe_le,signe_nom,prix').order('created_at',{ascending:false}).then(r=>r.error?null:r.data||[]),
     T('reglages').select('valeur').eq('cle','ig_profils').then(r=>r.error||!r.data||!r.data[0]?{}:r.data[0].valeur||{}),
+    lireReels(),
   ]);
-  S.liens=li;S.contrats=co||[];S.contratsOk=co!==null;S.prof=pf||{};
+  S.liens=li;S.contrats=co||[];S.contratsOk=co!==null;S.prof=pf||{};S.reels=rr;
   S.prospects=pr; S.notes={}; no.forEach(n=>{(S.notes[n.prospect_id]=S.notes[n.prospect_id]||[]).push({d:n.created_at.slice(0,10),t:n.texte,id:n.id})});
   S.ig=ig; S.dm={}; dm.forEach(x=>S.dm[x.jour]=x.nb);
   S.videos=vi; S.clics={}; cl.forEach(c=>S.clics[c.slug]=(S.clics[c.slug]||0)+1);
@@ -146,14 +147,15 @@ const ICON={
   sales:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>',
   agenda:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
+  reel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 9.5l4 2.5-4 2.5z"/></svg>',
   mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>',
   wa:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 12 12 0 0 0 4.6 4.1c1.7.7 2.4.8 3.2.7a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
   ig:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
   out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 17l5-5-5-5M15 12H3M21 3v18"/></svg>',
 };
-const VIEWS=[{k:'dashboard',t:'Tableau de bord',i:'dash'},{k:'prospection',t:'Prospection IG',i:'prosp'},{k:'crm',t:'Prospects',i:'crm'},{k:'videos',t:'Vidéos & liens',i:'links'},{k:'athletes',t:'Athlètes',i:'ath'},{k:'ventes',t:'Ventes',i:'sales'},{k:'agenda',t:'Agenda',i:'agenda'}];
-const TABS={dashboard:'Accueil',prospection:'Insta',crm:'Prospects',videos:'Vidéos',agenda:'Agenda'};
-const TITLES={dashboard:'Tableau de bord',prospection:'Prospection Instagram',crm:'Prospects',videos:'Vidéos & liens',athletes:'Athlètes',ventes:'Ventes',agenda:'Agenda',reglages:'Réglages'};
+const VIEWS=[{k:'dashboard',t:'Tableau de bord',i:'dash'},{k:'prospection',t:'Prospection IG',i:'prosp'},{k:'crm',t:'Prospects',i:'crm'},{k:'reels',t:'Réels à refaire',i:'reel'},{k:'videos',t:'Vidéos & liens',i:'links'},{k:'athletes',t:'Athlètes',i:'ath'},{k:'ventes',t:'Ventes',i:'sales'},{k:'agenda',t:'Agenda',i:'agenda'}];
+const TABS={dashboard:'Accueil',prospection:'Insta',reels:'Réels',crm:'Prospects',videos:'Vidéos',agenda:'Agenda'};
+const TITLES={dashboard:'Tableau de bord',prospection:'Prospection Instagram',crm:'Prospects',videos:'Vidéos & liens',athletes:'Athlètes',ventes:'Ventes',agenda:'Agenda',reglages:'Réglages',reels:'Réels à refaire'};
 
 // ---------- petits rendus ----------
 const sparkSVG=(arr,cls)=>{const w=64,h=18,mx=Math.max(...arr,1);return `<svg class="${cls||'spark'}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${arr.map((v,i)=>`<rect x="${i*(w/arr.length)+1}" y="${h-v/mx*h}" width="${w/arr.length-2}" height="${v/mx*h}" rx="1" fill="${i===arr.length-1?'var(--green)':'var(--green-dim)'}"/>`).join('')}</svg>`};
@@ -174,10 +176,8 @@ const igUrl=h=>'https://instagram.com/'+String(h||'').replace('@','');
 function nav(tab){
   const n=late().length;
   if(tab)return Object.keys(TABS).map(k=>{const v=VIEWS.find(x=>x.k===k);return `<a href="#${k}" ${route===k?'aria-current="page"':''}>${ICON[v.i]}<span>${TABS[k]}</span>${k==='crm'&&n?`<span class="n">${n}</span>`:''}</a>`}).join('');
-  const counts={prospection:S.ig.filter(x=>!x.fait).length,crm:open_().length,athletes:S.athletes.length,agenda:S.agenda.filter(e=>diff(e.d)>=0&&diff(e.d)<7).length};
+  const counts={reels:reelsATrier().length,prospection:S.ig.filter(x=>!x.fait).length,crm:open_().length,athletes:S.athletes.length,agenda:S.agenda.filter(e=>diff(e.d)>=0&&diff(e.d)<7).length};
   return VIEWS.map(v=>`<a href="#${v.k}" ${route===v.k?'aria-current="page"':''}>${ICON[v.i]}<span>${v.t}</span>${v.k==='crm'&&n?`<span class="n alert">${n}</span>`:counts[v.k]?`<span class="n">${counts[v.k]}</span>`:''}</a>`).join('')+
-  `<div class="sec">Pipeline</div>`+ETAPES.slice(0,5).map(e=>`<a href="#crm" data-f="${e.k}"><i class="dot" style="background:${COL[e.k]}"></i><span>${e.t}</span><span class="n">${S.prospects.filter(p=>p.etape===e.k).length}</span></a>`).join('')+
-  `<a href="#crm" data-f="suivi"><i class="dot" style="background:${COL.suivi}"></i><span>Follow-up</span><span class="n">${suivis().length}</span></a>`+
   `<div class="sec">Réglages</div><a href="#reglages" ${route==='reglages'?'aria-current="page"':''}>${ICON.settings}<span>Objectif, offres, messages</span></a>`;
 }
 function topbar(title){
@@ -379,6 +379,65 @@ function vProsp(){
   </section>
   ${asBlock()}`;
 }
+// Réels à refaire : vrais réels qui ont marché, récoltés par Claude, à refaire à sa sauce pour le street lifting.
+// reglages.reels_refaire = [{ id, url, compte, abo, vues, likes, coms, mini (data:image), titre, sujet, pourquoi, adaptation, cta, ajoute, statut: ''|'garde'|'jete', le, video }]
+async function lireReels(){const r=await T('reglages').select('valeur').eq('cle','reels_refaire');return r.error||!r.data||!r.data[0]||!Array.isArray(r.data[0].valeur)?[]:r.data[0].valeur}
+const REELS=()=>Array.isArray(S.reels)?S.reels:[];
+const reelsATrier=()=>REELS().filter(r=>!r.statut);
+const nbK=n=>{if(n==null||n==='')return '';n=+n;return n>=1e6?(Math.round(n/1e5)/10).toLocaleString('fr-FR')+' M':n>=1e4?Math.round(n/1e3).toLocaleString('fr-FR')+' k':n>=1e3?(Math.round(n/100)/10).toLocaleString('fr-FR')+' k':n.toLocaleString('fr-FR')};
+const RLSTAT=[['vues','vues'],['likes','j\'aime'],['coms','commentaires']];
+// Miniature : image figée (data:image) ou, juste après la récolte, l'adresse Instagram (valable quelques jours) que le QG fige tout seul
+const miniSrc=r=>photoOk(r.mini)?r.mini:(/^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//.test(r.img||'')?r.img:'');
+let MINI_BUSY=false;
+async function figerMinis(){
+  if(MINI_BUSY)return;const a=reelsATrier().filter(r=>!photoOk(r.mini)&&r.img).slice(0,10);if(!a.length)return;MINI_BUSY=true;const got={};
+  for(const r of a){try{const b=await fetch(r.img,{mode:'cors'}).then(x=>{if(!x.ok)throw new Error(x.status);return x.blob()});const bm=await createImageBitmap(b);const w=144,h=Math.round(bm.height*w/bm.width);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bm,0,0,w,h);got[r.id]=c.toDataURL('image/jpeg',.72)}catch(_){}}
+  try{if(Object.keys(got).length){const cur=await lireReels();const list=cur.length?cur:REELS();list.forEach(r=>{if(got[r.id]){r.mini=got[r.id];delete r.img}});S.reels=list;await T('reglages').upsert({cle:'reels_refaire',valeur:list})}}catch(_){}
+  MINI_BUSY=false;
+}
+function reelFiche(r){
+  const src=miniSrc(r);
+  const mini=src?`<img class="rlmini" src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="rlmini none" aria-hidden="true">${ICON.reel}</span>`;
+  const st=RLSTAT.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>`<span><b class="num">${nbK(r[k])}</b> ${t}</span>`).join('');
+  return `<article class="rlf">
+    <a class="rlpl" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Voir le réel de @${esc(r.compte)} sur Instagram">${mini}<span class="rlplay" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></a>
+    <div class="rlb">
+      <div class="igh"><a class="h" href="${igUrl(r.compte)}" target="_blank" rel="noopener">@${esc(r.compte)}</a>${r.abo?`<span class="igm">${abo(r.abo)}</span>`:''}${r.cta?`<span class="tag bad">${esc(r.cta)}</span>`:''}</div>
+      ${st?`<div class="rlst">${st}</div>`:''}
+      ${r.sujet?`<p class="rlsuj">${esc(r.sujet)}</p>`:''}
+      ${r.pourquoi?`<p class="rlwhy"><b>Pourquoi ça a marché</b> ${esc(r.pourquoi)}</p>`:''}
+      ${r.adaptation?`<div class="rlad"><span class="k">Ton adaptation</span>${esc(r.adaptation)}</div>`:''}
+      <div class="igact"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ICON.ig} Voir le réel</a><button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}" title="Ajouter à « À tourner » dans Vidéos">Garder</button></div>
+    </div></article>`;
+}
+function vReels(){
+  const todo=reelsATrier(),gard=REELS().filter(r=>r.statut==='garde').sort((a,b)=>(b.le||'').localeCompare(a.le||''));
+  const w7=r=>r.le&&diff(r.le)>-7;
+  const stats=[{t:'À trier',n:todo.length},{t:'Gardés',n:gard.filter(w7).length,s:'7 jours'},{t:'Jetés',n:REELS().filter(r=>r.statut==='jete'&&w7(r)).length,s:'7 jours'},{t:'Tournés',n:gard.filter(r=>{const v=S.videos.find(x=>x.slug===r.video);return v&&v.statut>=2}).length}];
+  const vid=r=>S.videos.find(x=>x.slug===r.video);
+  setTimeout(figerMinis,600);
+  return `
+  <div class="kpis">${stats.map(s=>`<div class="kpi"><span class="lab">${s.t}${s.s?`<span class="tag neutral">${s.s}</span>`:''}</span><span class="val">${num(s.n)}</span></div>`).join('')}</div>
+  <section class="block"><div class="bh"><h2 class="t">Réels du jour</h2><span class="badge plain">${Math.min(10,todo.length)} sur ${todo.length}</span></div>
+    <p class="sub igaide">De vrais réels qui ont cartonné, avec un appel à l'action ou beaucoup de commentaires. <b>Garder</b> l'ajoute à tes vidéos à tourner, <b>Jeter</b> le retire. L'adaptation n'est qu'une piste : tu le refais à ta façon.</p>
+    <div class="rlg">${todo.length?todo.slice(0,10).map(reelFiche).join(''):'<p class="empty">Plus rien à trier. Demande à Claude la récolte du jour : 10 nouveaux réels qui ont marché.</p>'}</div>
+  </section>
+  ${gard.length?`<section class="block"><div class="bh"><h2 class="t">Gardés</h2><span class="right"><a class="btn sm" href="#videos">Voir Vidéos</a></span></div>
+    <div class="lines">${gard.slice(0,12).map(r=>{const v=vid(r);return `<div class="line"><span class="l">${esc(v?v.titre:r.titre||r.sujet||'Réel')}<small>${fmtS(r.le)} · d'après @${esc(r.compte)}${v?' · '+STEPS[v.statut-1]:' · retiré de Vidéos'}</small></span><span class="r"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Modèle</a></span></div>`}).join('')}</div>
+  </section>`:''}`;
+}
+// Trier un réel : on relit la liste en base juste avant (une récolte a pu arriver entre-temps)
+async function trierReel(id,statut){
+  const cur=await lireReels();const list=cur.length?cur:REELS().slice();const r=list.find(x=>x.id===id);if(!r){S.reels=list;render();return}
+  if(statut==='garde'&&!r.video){
+    let slug='r-'+(slugify(r.titre||r.sujet||r.compte)||'reel');slug=slug.slice(0,40);let n=2;const b=slug;while(S.videos.some(v=>v.slug===slug)||S.liens.some(l=>l.slug===slug))slug=b+'-'+n++;
+    const v=await ins('videos',{slug,titre:(r.titre||r.sujet||'Réel d\'après @'+r.compte).slice(0,120),statut:1});S.videos.push(v);await setReg('types_contenus',{...TYPES(),[slug]:'reel'});r.video=slug;
+  }
+  r.statut=statut;r.le=TODAY;delete r.img;if(statut==='jete')delete r.mini;
+  S.reels=list;await setReg('reels_refaire',list);delete S.reg.reels_refaire;
+  if(navigator.vibrate)try{navigator.vibrate(10)}catch(_){}
+  render();toast(statut==='garde'?'Gardé · ajouté à « À tourner »':'Jeté');
+}
 // Contenus : vidéos YouTube (lien /go/ traçable) et réels Instagram (les @ récoltés sont reliés au réel d'où ils viennent)
 const TYPES=()=>S.reg.types_contenus||{};
 const isReel=v=>TYPES()[v.slug]==='reel';
@@ -429,7 +488,7 @@ function vVideos(){
     <div class="mlist">${reels.map(v=>`<div class="mrow"><span class="t">${esc(v.titre)}</span><span class="e num">${v.sg} signé${v.sg>1?'s':''}</span><span class="s">${v.ats} @ · ${v.pr} prospect${v.pr>1?'s':''}</span></div>`).join('')}</div>`:'<p class="empty">Aucun réel publié. Ajoute une idée de réel juste en dessous.</p>'}
   </section>
   <section class="block"><div class="bh"><h2 class="t">À tourner, à monter</h2><span class="right"><button class="btn sm primary" data-newvideo>+ Idée</button></span></div>
-    <div class="lines">${enCours.map(v=>`<div class="line"><span class="l">${esc(v.titre)}<small>${isReel(v)?'Réel':'YouTube'} · ${STEPS[v.statut-1]}</small></span><span class="r" style="display:flex;gap:10px;align-items:center">${steps(v)}<button class="btn sm" data-vstep="${esc(v.slug)}">${v.statut===3?'Publier':'Étape suivante'}</button><button class="btn sm" data-delvideo="${esc(v.slug)}" aria-label="Supprimer l'idée">✕</button></span></div>`).join('')||'<p class="empty">Rien en préparation.</p>'}</div>
+    <div class="lines">${enCours.map(v=>`<div class="line"><span class="l">${esc(v.titre)}<small>${isReel(v)?'Réel':'YouTube'} · ${STEPS[v.statut-1]}${(m=>m?` · <a href="${esc(m.url)}" target="_blank" rel="noopener">modèle @${esc(m.compte)}</a>`:'')(REELS().find(r=>r.video===v.slug))}</small></span><span class="r" style="display:flex;gap:10px;align-items:center">${steps(v)}<button class="btn sm" data-vstep="${esc(v.slug)}">${v.statut===3?'Publier':'Étape suivante'}</button><button class="btn sm" data-delvideo="${esc(v.slug)}" aria-label="Supprimer l'idée">✕</button></span></div>`).join('')||'<p class="empty">Rien en préparation.</p>'}</div>
   </section>
   <section class="block"><div class="bh"><h2>Derniers inscrits</h2></div>
     <div class="lines">${S.leads.slice(0,8).map(l=>{const p=S.prospects.find(x=>x.id===l.prospect_id);return `<div class="line"><span class="l">${p?`<button data-open="${p.id}" style="font-weight:500">${esc(p.prenom)}</button>`:esc(l.email||l.tel||'?')}<small>${fmtS(l.created_at.slice(0,10))} · via « ${esc(videoT(l.slug))} »</small></span><span class="r">${p?stPill(p.etape):''}</span></div>`}).join('')||'<p class="empty">Pas encore d\'inscrit.</p>'}</div>
@@ -562,7 +621,7 @@ function render(){
   $('nav').innerHTML=nav(false); $('tabbar').innerHTML=nav(true);
   $('topbar').innerHTML=topbar(TITLES[route]);
   $('footpct').textContent=Math.min(100,Math.round(encMois()/OBJ()*100))+' %';
-  $('view').innerHTML=({dashboard:vDash,prospection:vProsp,crm:vCRM,videos:vVideos,athletes:vAth,ventes:vVentes,agenda:vAgenda,reglages:vReglages})[route]();
+  $('view').innerHTML=({dashboard:vDash,prospection:vProsp,reels:vReels,crm:vCRM,videos:vVideos,athletes:vAth,ventes:vVentes,agenda:vAgenda,reglages:vReglages})[route]();
   if(route==='reglages')trLoad().then(trListe).catch(()=>{const b=$('trlist');if(b)b.innerHTML='<p class="empty">Transfos illisibles.</p>'});
 }
 
@@ -1053,6 +1112,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.filtre){filtre=t.dataset.filtre;render();return}
   if(t.dataset.copy!==undefined){navigator.clipboard&&navigator.clipboard.writeText(t.dataset.copy).then(()=>toast('Copié'),()=>toast('Sélectionne le texte pour le copier'));return}
   if(t.dataset.ig!==undefined){const x=S.ig.find(y=>y.id===t.dataset.ig);const fait=!x.fait;await upd('ig_comptes',x.id,{fait,fait_le:fait?TODAY:null},x);const nb=Math.max(0,dmToday()+(fait?1:-1));await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb;render();toast(fait?`@${x.handle} contacté · ${nb}/${OBJ_DM()}`:'Annulé');return}
+  if(t.dataset.rlgarde!==undefined||t.dataset.rljet!==undefined){if(t.disabled)return;t.disabled=true;try{await trierReel(t.dataset.rlgarde||t.dataset.rljet,t.dataset.rlgarde!==undefined?'garde':'jete')}catch(_){t.disabled=false}return}
   if(t.dataset.igenv!==undefined){const id=t.dataset.igenv;const m={...IGENV()};if(m[id])delete m[id];else m[id]=TODAY;await setReg('ig_envoi',m);render();return}
   if(t.dataset.igdel!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Retirer ?';t.style.color='var(--red)';return}const id=t.dataset.igdel;const x0=S.ig.find(y=>y.id===id);await del('ig_comptes',id);if(x0&&x0.fait&&x0.fait_le===TODAY){const nb=Math.max(0,dmToday()-1);await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb}/* un compte coché aujourd'hui puis retiré ne compte plus comme DM envoyé */S.ig=S.ig.filter(y=>y.id!==id);render();toast('Retiré de la liste');return}
   if(t.dataset.rep!==undefined){const x=S.ig.find(y=>y.id===t.dataset.rep);await upd('ig_comptes',x.id,{repondu:!x.repondu},x);render();return}
