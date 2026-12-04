@@ -128,6 +128,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .mdh b{font-weight:600}.mdh span{color:var(--muted)}.mdh em{font-style:normal}
 .led.sign .seg.on{background:rgba(255,199,64,.38)}
 .led.sign .cur .seg.on{background:var(--amber)}
+.led.sign .seg.on.rc{background:var(--green-dim)}
+.led.sign .cur .seg.on.rc{background:var(--green)}
 .ledv{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:3px;font-size:11px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
 .ledv .cur{color:var(--fg)}
 
