@@ -866,7 +866,7 @@ let crmPer=(()=>{try{return localStorage.qgCrmPer||'semaine'}catch(_){return 'se
 const PERS=[['semaine','Semaine'],['mois','Mois'],['3mois','3 mois'],['tout','Tout']];
 const moisC=x=>x.toLocaleDateString('fr-FR',{month:'short'}).replace('.','');
 function fenetre(mode,off){
-  if(mode==='semaine'){const m=monday(off),e=new Date(m);e.setDate(m.getDate()+6);const a=iso(m),b=iso(e);return {a,b,lab:off===0?'Cette semaine':off===-1?'La semaine dernière':'Semaine du '+fmtS(a),sub:fmtS(a)+' → '+fmtS(b),court:fmtS(a),avant:'la semaine d\'avant'}}
+  if(mode==='semaine'){const m=debSem(off),e=new Date(m);e.setDate(m.getDate()+6);const a=iso(m),b=iso(e);return {a,b,lab:off===0?'Cette semaine':off===-1?'La semaine dernière':'Semaine du '+fmtS(a),sub:fmtS(a)+' → '+fmtS(b),court:fmtS(a),avant:'la semaine d\'avant'}}
   if(mode==='mois'){const m=new Date(T0.getFullYear(),T0.getMonth()+off,1,12),e=new Date(m.getFullYear(),m.getMonth()+1,0,12);const L=m.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return {a:iso(m),b:iso(e),lab:off===0?'Ce mois-ci':L.charAt(0).toUpperCase()+L.slice(1),sub:off===0?L:'',court:moisC(m)+(m.getFullYear()!==T0.getFullYear()?' '+m.getFullYear():''),avant:'le mois d\'avant'}}
   const m=new Date(T0.getFullYear(),T0.getMonth()+off*3-2,1,12),e=new Date(T0.getFullYear(),T0.getMonth()+off*3+1,0,12);
   return {a:iso(m),b:iso(e),lab:off===0?'Ces 3 derniers mois':moisC(m)+' → '+moisC(e)+' '+e.getFullYear(),sub:off===0?moisC(m)+' → '+moisC(e)+' '+e.getFullYear():'',court:moisC(m)+'–'+moisC(e),avant:'les 3 mois d\'avant'};
