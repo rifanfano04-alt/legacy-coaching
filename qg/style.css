@@ -699,3 +699,10 @@ button.rlpl{padding:0;border:0;background:none;cursor:pointer;font:inherit;color
 .kn .t .tag{font-size:10.5px;padding:1px 6px}
 .sf{flex-wrap:wrap}
 .sf .btn{white-space:nowrap}
+
+/* Données clients dans Athlètes (qg-v47, 06/12) : tableau large qui défile, visible aussi sur téléphone */
+.tw.tw-d{display:block}
+table.tdon{min-width:1000px}
+table.tdon td.wrap{white-space:normal;min-width:96px;max-width:170px}
+table.tdon th,table.tdon td{padding-right:8px}
+table.tdon tfoot td{padding-top:12px;border-bottom:0;font-weight:500}
