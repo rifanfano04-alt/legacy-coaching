@@ -806,7 +806,7 @@ function vReglages(){
 }
 
 function render(){
-  if(G.on){if(route==='agenda'&&agMode==='mois'){const m1=new Date(T0.getFullYear(),T0.getMonth()+mo,1),m=new Date(m1);m.setDate(1-((m1.getDay()+6)%7));for(let i=0;i<6;i++){const x=new Date(m);x.setDate(m.getDate()+i*7);x.setHours(0,0,0,0);gLoad(x)}}else gLoad(monday(route==='agenda'?wk:0))}
+  if(G.on){if(route==='agenda'&&agMode==='mois'){const m1=new Date(T0.getFullYear(),T0.getMonth()+mo,1),m=new Date(m1);m.setDate(1-((m1.getDay()+6)%7));for(let i=0;i<6;i++){const x=new Date(m);x.setDate(m.getDate()+i*7);x.setHours(0,0,0,0);gLoad(x)}}else gLoad(monday(route==='agenda'?wk:0));if(gValid())gProches()}
   if(route==='reglages')stripePing();
   if(route==='reglages'||route==='prospection')aiPing();
   $('nav').innerHTML=nav(false); $('tabbar').innerHTML=nav(true);
@@ -1451,7 +1451,7 @@ function gLoad(mon){
     delete G.busy[k];if(!r||!r.items)return null;
     G.cache[k]=r.items.filter(x=>x.status!=='cancelled').map(x=>{const s=x.start||{},f=x.end||{};const ds=s.dateTime?new Date(s.dateTime):null,df=f.dateTime?new Date(f.dateTime):null;
       return {id:x.id,g:true,k:'gg',d:ds?iso(ds):s.date,h:ds?ds.toTimeString().slice(0,5):'',e:df?df.toTimeString().slice(0,5):'',t:x.summary||'(sans titre)',s:'Google Agenda',url:x.htmlLink,meet:x.hangoutLink||null,ext:!/LEGACY QG/.test(x.description||''),cal:/calendly/i.test(x.description||''),who:(x.attendees||[]).filter(a=>!a.self).map(a=>(a.displayName||'')+' '+(a.email||'')).join(' ')}});
-    render();return G.cache[k];
+    render();calAuto();return G.cache[k];
   }).catch(()=>{delete G.busy[k];return null});
 }
 // Rendez-vous déjà dans Google Agenda (pris par Calendly, ou mis à la main) : on les relie au prospect au lieu d'en créer un 2e
@@ -1470,6 +1470,38 @@ async function gTrouve(p,dd,hh){
 }
 const slotsG=p=>{const L=gLibres().filter(x=>x.d>=TODAY&&diff(x.d)<=14).map(x=>({x,n:nomOk(p,x)})).sort((a,b)=>(b.n-a.n)||(a.x.d+a.x.h).localeCompare(b.x.d+b.x.h)).slice(0,4);
   return L.length?`<p class="sub" style="flex-basis:100%;margin:2px 0 0">Déjà dans ton Google Agenda : touche-le pour le relier (pas de doublon)</p>${L.map(o=>`<button class="btn sm ${o.n?'primary':''}" data-meetg="${esc(o.x.id)}">${fmtJ(o.x.d)} · ${o.x.h} · ${esc(o.x.t.length>34?o.x.t.slice(0,32)+'…':o.x.t)}</button>`).join('')}<p class="sub" style="flex-basis:100%;margin:6px 0 0">Ou un nouveau créneau :</p>`:''};
+// Réservé sur Calendly (qg-v51) : les rendez-vous Calendly pas encore reliés, avec le prospect deviné → un clic = R1 calé sur sa fiche
+const calNom=ev=>String(ev.t||'').replace(/\s+(and|et|&)\s+richard[\s_]*lgcy.*$/i,'').replace(/^richard[\s_]*lgcy\s+(and|et|&)\s+/i,'').trim()||ev.t;
+const calOuverts=()=>S.prospects.filter(p=>!['gagne','perdu'].includes(p.etape));
+// Automatique : dès qu'une réservation Calendly apparaît dans Google Agenda, on retrouve le prospect (email, sinon nom) et sa fiche passe en « R1 calé »
+// Si personne ou plusieurs prospects correspondent, ou si c'est le nom d'un athlète : on ne touche à rien (le rendez-vous reste juste dans l'agenda)
+const calQui=ev=>{
+  const mails=String(ev.who||'').toLowerCase().match(/[\w.+-]+@[\w.-]+/g)||[],L=calOuverts();
+  const parMail=L.filter(p=>p.email&&mails.includes(String(p.email).toLowerCase().trim()));if(parMail.length===1)return parMail[0];
+  const parNom=L.filter(p=>nomOk(p,ev));if(parNom.length!==1)return null;
+  if(S.athletes.some(a=>nomOk({prenom:a.prenom},ev)))return null;
+  return parNom[0];
+};
+const CAL_VU=new Set();let calBusy=false;
+async function calAuto(){
+  if(calBusy||!G.on)return;calBusy=true;
+  try{for(const ge of gLibres().filter(x=>x.cal&&!CAL_VU.has(x.id)&&diff(x.d)>=0&&diff(x.d)<=21)){
+    CAL_VU.add(ge.id);const p=calQui(ge);if(!p)continue;
+    const r=await T('agenda').select('id').eq('gcal_id',ge.id);if(r&&r.data&&r.data.length)continue;   // déjà relié depuis un autre écran
+    await calRelier(ge,p,true);
+  }}catch(err){console.error(err)}finally{calBusy=false}
+}
+async function calRelier(ge,p,auto){
+  // s'il avait déjà un rendez-vous à venir dans le QG (mis à la main) : on le remplace par celui de Calendly au lieu d'en avoir deux
+  const old=S.agenda.filter(e=>e.pid===p.id&&e.k==='meet'&&diff(e.d)>=0).sort((a,b)=>(a.d+a.h).localeCompare(b.d+b.h))[0];
+  if(!old){await calerMeet(p,ge.d,ge.h,ge,auto);return}
+  if(old.gcal&&old.gcal!==ge.id)await gDel(old.gcal);
+  const fin=ge.e&&ge.e>ge.h?ge.e:plus(ge.h,30),R=String(old.t||'').startsWith('R2')?'R2':'R1';
+  await upd('agenda',old.id,{date:ge.d,debut:ge.h,fin,gcal_id:ge.id,meet_url:ge.meet||null});Object.assign(old,{d:ge.d,h:ge.h,e:fin,gcal:ge.id,meet:ge.meet||null});
+  await upd('prospects',p.id,{next_date:ge.d},p);
+  await addNote(p,`${R} calé ${fmtJ(ge.d)} à ${ge.h} (réservé par Calendly).`);
+  render();toast(`${calNom(ge)} a réservé sur Calendly : ${R} de ${p.prenom} déplacé au ${fmtJ(ge.d)} ${ge.h}`);
+}
 const ggDay=dIso=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean));return Object.values(G.cache).flat().filter(x=>x.d===dIso&&!mine.has(x.id))};
 const gBadge=()=>!G.cid?'':!G.on?'<button class="btn sm" data-gconnect>Connecter Google Agenda</button>':gValid()?'<span class="badge plain">Google Agenda relié</span>':'<button class="btn sm" data-gconnect>Reconnecter Google</button>';
 
@@ -1813,13 +1845,14 @@ function openFait(p,mode){
   });
 }
 async function lmSent(p){const patch={lm_envoye:TODAY};if(['nouveau','contacte'].includes(p.etape)){patch.etape='contacte';patch.chance=BASE.contacte;patch.action=NEXT.contacte;patch.next_date=iso(d(2))}await upd('prospects',p.id,patch,p);await addNote(p,'Lead magnet envoyé.');render();openSheet(p.id);toast('Lead magnet noté · prochaine étape : caler le R1')}
-async function calerMeet(p,dd,hh,ge0){
+async function calerMeet(p,dd,hh,ge0,auto){
   const r=quelR(p),k=r==='r1'?'r1':'r2c',from=p.etape;
   const ge=ge0||await gTrouve(p,dd,hh);if(ge){dd=ge.d;hh=ge.h}
   await addEvent({d:dd,h:hh,e:ge&&ge.e&&ge.e>hh?ge.e:plus(hh,30),t:r.toUpperCase()+' · '+p.prenom,s:r==='r1'?'Appel découverte':"Présentation de l'offre",k:'meet',pid:p.id,gcal:ge?ge.id:null,meet:ge?ge.meet:null});
   await upd('prospects',p.id,{etape:k,chance:BASE[k],action:NEXT[k],next_date:dd},p);
   if(from!==k)await addNote(p,`« ${etapeT(from)} » → « ${etapeT(k)} »`);
   await addNote(p,`${r.toUpperCase()} calé ${fmtJ(dd)} à ${hh}${ge?(ge.cal?' (réservé par Calendly)':' (déjà dans Google Agenda)'):''}.`);
+  if(auto){render();toast(`${calNom(ge)} a réservé sur Calendly : ${p.prenom} passe en ${r.toUpperCase()} calé (${fmtJ(dd)} ${hh})`);return}
   closeSheet();render();openSheet(p.id);toast(ge?`${r.toUpperCase()} ${fmtJ(dd)} ${hh} : déjà dans ton Google Agenda${ge.cal?' (Calendly)':''}, relié sans doublon`:nextMeet(p)?`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · lien Meet prêt, envoie-le depuis la fiche`:`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · pense à envoyer le lien Meet`);
 }
 document.addEventListener('input',e=>{if(e.target.id==='as-txt')AS.texte=e.target.value;else if(e.target.id==='as-cons')AS.consigne=e.target.value});
