@@ -1485,20 +1485,34 @@ const calQui=ev=>{
 const CAL_VU=new Set();let calBusy=false;
 async function calAuto(){
   if(calBusy||!G.on)return;calBusy=true;
+  // liste des réservations encore valables prise AVANT de commencer (la liste Google est vidée dès qu'on y supprime un doublon)
+  const viv=new Set(Object.values(G.cache).flat().filter(x=>x&&x.ext).map(x=>x.id));
   try{for(const ge of gLibres().filter(x=>x.cal&&!CAL_VU.has(x.id)&&diff(x.d)>=0&&diff(x.d)<=21)){
     CAL_VU.add(ge.id);const p=calQui(ge);if(!p)continue;
     const r=await T('agenda').select('id').eq('gcal_id',ge.id);if(r&&r.data&&r.data.length)continue;   // déjà relié depuis un autre écran
-    await calRelier(ge,p,true);
+    await calRelier(ge,p,true,viv);
   }}catch(err){console.error(err)}finally{calBusy=false}
 }
-async function calRelier(ge,p,auto){
-  // s'il avait déjà un rendez-vous à venir dans le QG (mis à la main) : on le remplace par celui de Calendly au lieu d'en avoir deux
-  const old=S.agenda.filter(e=>e.pid===p.id&&e.k==='meet'&&diff(e.d)>=0).sort((a,b)=>(a.d+a.h).localeCompare(b.d+b.h))[0];
+// un rendez-vous « a eu lieu » dès que son heure de début est passée (même aujourd'hui)
+const rdvPasse=e=>{const n=diff(e.d);if(n!==0)return n<0;const t=new Date();return !e.h||mnH(e.h)<=t.getHours()*60+t.getMinutes()};
+async function calRelier(ge,p,auto,viv){
+  const rdv=S.agenda.filter(e=>e.pid===p.id&&e.k==='meet'&&e.gcal!==ge.id);
+  // R1 déjà passé mais pas encore marqué « R1 fait » : une nouvelle réservation, c'est le R2
+  if(p.etape==='r1'){const r1=rdv.filter(e=>String(e.t||'').startsWith('R1')).sort((a,b)=>(b.d+b.h).localeCompare(a.d+a.h))[0];
+    if(r1&&rdvPasse(r1)){await upd('prospects',p.id,{etape:'r1f',chance:BASE.r1f,action:NEXT.r1f,next_date:TODAY},p);await addNote(p,`« ${etapeT('r1')} » → « ${etapeT('r1f')} »`)}}
+  // il avait déjà ce rendez-vous (même R1 ou R2), pas encore passé, mis à la main ou changé d'heure sur Calendly : on le remplace au lieu d'en avoir deux
+  // (un rendez-vous déjà passé n'est jamais déplacé ; une autre réservation Calendly encore valable non plus)
+  const R=quelR(p).toUpperCase(),vivant=id=>(viv||new Set(Object.values(G.cache).flat().filter(x=>x&&x.ext).map(x=>x.id))).has(id);
+  const futurs=rdv.filter(e=>!rdvPasse(e)&&String(e.t||'').startsWith(R));
+  if(futurs.some(e=>e.gcal&&vivant(e.gcal)))return;   // il a déjà une autre réservation Calendly valable pour ce rendez-vous : on ne touche à rien
+  const old=futurs.sort((a,b)=>(a.d+a.h).localeCompare(b.d+b.h))[0];
   if(!old){await calerMeet(p,ge.d,ge.h,ge,auto);return}
   if(old.gcal&&old.gcal!==ge.id)await gDel(old.gcal);
-  const fin=ge.e&&ge.e>ge.h?ge.e:plus(ge.h,30),R=String(old.t||'').startsWith('R2')?'R2':'R1';
+  const fin=ge.e&&ge.e>ge.h?ge.e:plus(ge.h,30);
   await upd('agenda',old.id,{date:ge.d,debut:ge.h,fin,gcal_id:ge.id,meet_url:ge.meet||null});Object.assign(old,{d:ge.d,h:ge.h,e:fin,gcal:ge.id,meet:ge.meet||null});
-  await upd('prospects',p.id,{next_date:ge.d},p);
+  const k=R==='R1'?'r1':'r2c',from=p.etape;
+  await upd('prospects',p.id,from!==k?{etape:k,chance:BASE[k],action:NEXT[k],next_date:ge.d}:{next_date:ge.d},p);
+  if(from!==k)await addNote(p,`« ${etapeT(from)} » → « ${etapeT(k)} »`);
   await addNote(p,`${R} calé ${fmtJ(ge.d)} à ${ge.h} (réservé par Calendly).`);
   render();toast(`${calNom(ge)} a réservé sur Calendly : ${R} de ${p.prenom} déplacé au ${fmtJ(ge.d)} ${ge.h}`);
 }
