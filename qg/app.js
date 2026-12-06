@@ -837,7 +837,7 @@ function openSheet(pid){
   <div class="sh"><div class="avb">${ini(p.prenom)}</div><div style="min-width:0"><h3>${esc(p.prenom)}</h3><span class="pills">${srcPill(p)}${stPill(p.etape)}${tempTag(p)}${ouvert&&i>0&&FLUX.includes(p.etape)?`<button class="back" data-back title="Revenir à « ${esc(ETAPES[i-1].t)} »">← revenir à « ${esc(ETAPES[i-1].t.split(' · ')[0])} »</button>`:''}</span></div>${X}</div>
   <div class="sb">
     <div class="g"><div class="quick">${p.tel?`<a class="btn sm" href="${wa(p.tel,msg)}" target="_blank" rel="noopener">${ICON.wa} WhatsApp</a>`:''}${p.insta?`<a class="btn sm" href="${igUrl(p.insta)}" target="_blank" rel="noopener">${ICON.ig} Instagram</a>`:''}<button class="btn sm" data-copy="${esc(msg)}">Copier « ${esc(scr.titre)} »</button><button class="btn sm" data-asfor="${p.id}">Assistant de réponse</button><button class="btn sm" data-edit>Modifier la fiche</button></div></div>
-    ${ouvert?`<div class="g"><div class="nextact"><div class="a"><span>${esc(p.action||NEXT[p.etape]||'')}</span><span class="tag ${p.next_date&&diff(p.next_date)<0?'bad':p.next_date&&diff(p.next_date)===0?'warn':'neutral'}">${p.next_date?rel(p.next_date):'—'}</span></div><div class="acts"><button class="btn sm" data-done>Fait</button><button class="btn sm" data-push="2">+2 j</button><button class="btn sm" data-push="7">+1 sem.</button><button class="btn sm" data-chg>Changer…</button>${CALE.includes(p.etape)?`<button class="btn sm" data-slots>Caler le ${quelR(p).toUpperCase()}</button>`:''}${aConf(p)?`<button class="btn sm" data-slots>Reprogrammer</button>`:''}</div><div class="slots" id="slots" hidden>${SL.map((s,k)=>`<button class="btn sm" data-meet="${s.d}|${s.h}">${fmtJ(s.d)} · ${s.h}</button>`).join('')}<button class="btn sm" data-meetcustom>Autre créneau…</button></div></div></div>`:''}
+    ${ouvert?`<div class="g"><div class="nextact"><div class="a"><span>${esc(p.action||NEXT[p.etape]||'')}</span><span class="tag ${p.next_date&&diff(p.next_date)<0?'bad':p.next_date&&diff(p.next_date)===0?'warn':'neutral'}">${p.next_date?rel(p.next_date):'—'}</span></div><div class="acts"><button class="btn sm" data-done>Fait</button><button class="btn sm" data-push="2">+2 j</button><button class="btn sm" data-push="7">+1 sem.</button><button class="btn sm" data-chg>Changer…</button>${CALE.includes(p.etape)?`<button class="btn sm" data-slots>Caler le ${quelR(p).toUpperCase()}</button>`:''}${aConf(p)?`<button class="btn sm" data-slots>Reprogrammer</button>`:''}</div><div class="slots" id="slots" hidden><div id="slots-g" style="display:contents">${slotsG(p)}</div>${SL.map((s,k)=>`<button class="btn sm" data-meet="${s.d}|${s.h}">${fmtJ(s.d)} · ${s.h}</button>`).join('')}<button class="btn sm" data-meetcustom>Autre créneau…</button></div></div></div>`:''}
     ${enSuivi?`<div class="g"><div class="nextact suivi"><div class="a"><span>${esc(p.action||'Prendre des nouvelles')}</span><span class="tag ${p.next_date&&diff(p.next_date)<=0?'warn':'neutral'}">${p.next_date?fmtL(p.next_date)+' · '+rel(p.next_date):'—'}</span></div>${situation(p)?`<p class="sit">${esc(situation(p))}</p>`:''}<div class="acts"><button class="btn sm" data-push="14">+2 sem.</button><button class="btn sm" data-push="30">+1 mois</button><button class="btn sm" data-suivi>Modifier…</button></div></div></div>`:''}
     <div class="g"><h4>Chances de signer</h4><div class="slider"><input type="range" id="ch-${p.id}" min="5" max="95" step="5" value="${chance(p)}" data-chance ${ouvert?'':'disabled'}><span id="chv-${p.id}">${chanceHTML(chance(p))}</span></div></div>
     <div class="g"><h4>Contact</h4><dl class="kv"><dt>Instagram</dt><dd>${p.insta?'@'+esc(p.insta):'<span style="color:var(--dim)">—</span>'}</dd><dt>Téléphone</dt><dd>${p.tel?`<code>${esc(p.tel)}</code> <button class="btn sm" data-copy="${esc(p.tel)}" style="margin-left:6px">Copier</button>`:'<span style="color:var(--dim)">—</span>'}</dd><dt>Email</dt><dd>${esc(p.email||'—')}</dd><dt>Objectif</dt><dd>${esc(p.objectif||'—')}</dd><dt>Source</dt><dd>${SRC[p.source]?SRC[p.source].t:'—'}${p.video_slug?' · « '+esc(videoT(p.video_slug))+' »':''}</dd>${(()=>{const x=igDe(p);if(!x)return '';const v=provOf(x);return `<dt>Trouvé via</dt><dd>${esc(v.src||'Prospection Insta')}${x.fait_le?' · contacté le '+fmtS(x.fait_le):''}${v.quote?`<small style="display:block;color:var(--muted)">« ${esc(v.quote.slice(0,140))} »</small>`:''}</dd>`})()}</dl></div>
@@ -1217,9 +1217,9 @@ function previewDictee(v){
   btn.textContent=dict.length>1?`Ajouter les ${dict.length} à l'agenda`:"Ajouter à l'agenda";
   box.innerHTML=`<h4>Ce que j'ai compris</h4><div class="lines">${dict.map(x=>`<div class="line"><span class="l"><b>${esc(x.t)}</b><small>${new Date(x.date+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}${x.h?' · '+x.h+(x.e?' → '+x.e:''):' · toute la journée'}</small></span><span class="r"><span class="tag neutral">${KN[x.k]}</span></span></div>`).join('')}</div>`;
 }
-async function addEvent(e){const tok=G.on&&!e.auto?await gTok(true):null;const r=await ins('agenda',{date:e.d,debut:e.h||null,fin:e.e||null,titre:e.t,sous_titre:e.s||null,type:e.k||'task',kind:e.kind||null,auto:!!e.auto,prospect_id:e.pid||null});S.agenda.push({id:r.id,d:r.date,h:hm(r.debut),e:hm(r.fin),t:r.titre,s:r.sous_titre||'',k:r.type,kind:r.kind,auto:r.auto,pid:r.prospect_id,gcal:null,meet:null});
+async function addEvent(e){const pre=!!e.gcal,tok=G.on&&!e.auto&&!pre?await gTok(true):null;const r=await ins('agenda',{date:e.d,debut:e.h||null,fin:e.e||null,titre:e.t,sous_titre:e.s||null,type:e.k||'task',kind:e.kind||null,auto:!!e.auto,prospect_id:e.pid||null,gcal_id:e.gcal||null,meet_url:e.meet||null});S.agenda.push({id:r.id,d:r.date,h:hm(r.debut),e:hm(r.fin),t:r.titre,s:r.sous_titre||'',k:r.type,kind:r.kind,auto:r.auto,pid:r.prospect_id,gcal:e.gcal||null,meet:e.meet||null});
   if(tok){const loc=S.agenda[S.agenda.length-1];const ge=await gPush(loc);if(ge&&ge.id){loc.gcal=ge.id;loc.meet=ge.hangoutLink||null;await upd('agenda',r.id,{gcal_id:ge.id,meet_url:loc.meet})}}
-  else if(G.on&&!e.auto)toast('Google Agenda à reconnecter (Agenda → Reconnecter)');
+  else if(G.on&&!e.auto&&!pre)toast('Google Agenda à reconnecter (Agenda → Reconnecter)');
   return r}
 function openEvent(id){
   const e=S.agenda.find(x=>x.id===id);if(!e)return;
@@ -1438,22 +1438,38 @@ function gBody(e){
 }
 async function gPush(e){
   try{
-    if(e.gcal){const r=await gApi('/'+encodeURIComponent(e.gcal),{method:'PATCH',body:JSON.stringify(gBody(e))});G.cache={};return r}
+    if(e.gcal){const cur=await gApi('/'+encodeURIComponent(e.gcal)),ext=!cur||!/LEGACY QG/.test(cur.description||''),b=gBody(e);const r=await gApi('/'+encodeURIComponent(e.gcal),{method:'PATCH',body:JSON.stringify(ext?{start:b.start,end:b.end}:b)});G.cache={};return r}
     const b=gBody(e);if(e.k==='meet')b.conferenceData={createRequest:{requestId:'qg-'+e.id,conferenceSolutionKey:{type:'hangoutsMeet'}}};
     const r=await gApi('?conferenceDataVersion=1',{method:'POST',body:JSON.stringify(b)});G.cache={};return r;
   }catch(err){console.error(err);return null}
 }
-async function gDel(id){try{if(await gTok(true))await gApi('/'+encodeURIComponent(id),{method:'DELETE'});G.cache={}}catch(err){console.error(err)}}
+async function gDel(id){try{let ext=false;if(await gTok(true)){const cur=await gApi('/'+encodeURIComponent(id));ext=!!cur&&!/LEGACY QG/.test(cur.description||'');if(cur&&!ext)await gApi('/'+encodeURIComponent(id),{method:'DELETE'})}G.cache={};return ext?'ext':''}catch(err){console.error(err);return ''}}
 function gLoad(mon){
-  const k=iso(mon);if(!G.on||!gValid()||G.cache[k]||G.busy[k])return;G.busy[k]=1;
+  const k=iso(mon);if(!G.on||!gValid())return Promise.resolve(null);if(G.cache[k])return Promise.resolve(G.cache[k]);if(G.busy[k])return G.busy[k];
   const end=new Date(mon);end.setDate(mon.getDate()+7);
-  gApi(`?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(new Date(k+'T00:00:00').toISOString())}&timeMax=${encodeURIComponent(new Date(iso(end)+'T00:00:00').toISOString())}`).then(r=>{
-    delete G.busy[k];if(!r||!r.items)return;
+  return G.busy[k]=gApi(`?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(new Date(k+'T00:00:00').toISOString())}&timeMax=${encodeURIComponent(new Date(iso(end)+'T00:00:00').toISOString())}`).then(r=>{
+    delete G.busy[k];if(!r||!r.items)return null;
     G.cache[k]=r.items.filter(x=>x.status!=='cancelled').map(x=>{const s=x.start||{},f=x.end||{};const ds=s.dateTime?new Date(s.dateTime):null,df=f.dateTime?new Date(f.dateTime):null;
-      return {id:x.id,g:true,k:'gg',d:ds?iso(ds):s.date,h:ds?ds.toTimeString().slice(0,5):'',e:df?df.toTimeString().slice(0,5):'',t:x.summary||'(sans titre)',s:'Google Agenda',url:x.htmlLink,meet:x.hangoutLink||null}});
-    render();
-  }).catch(()=>{delete G.busy[k]});
+      return {id:x.id,g:true,k:'gg',d:ds?iso(ds):s.date,h:ds?ds.toTimeString().slice(0,5):'',e:df?df.toTimeString().slice(0,5):'',t:x.summary||'(sans titre)',s:'Google Agenda',url:x.htmlLink,meet:x.hangoutLink||null,ext:!/LEGACY QG/.test(x.description||''),cal:/calendly/i.test(x.description||''),who:(x.attendees||[]).filter(a=>!a.self).map(a=>(a.displayName||'')+' '+(a.email||'')).join(' ')}});
+    render();return G.cache[k];
+  }).catch(()=>{delete G.busy[k];return null});
 }
+// Rendez-vous déjà dans Google Agenda (pris par Calendly, ou mis à la main) : on les relie au prospect au lieu d'en créer un 2e
+const lundiDe=dIso=>{const m=new Date(dIso+'T00:00:00');m.setDate(m.getDate()-((m.getDay()+6)%7));return m};
+const gProches=()=>Promise.all([0,1,2].map(i=>{const m=lundiDe(TODAY);m.setDate(m.getDate()+7*i);return gLoad(m)}));
+const gLibres=()=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean)),vu=new Set();return Object.values(G.cache).flat().filter(x=>x&&x.h&&x.ext&&(x.cal||x.meet)&&!mine.has(x.id)&&!vu.has(x.id)&&vu.add(x.id))};
+const RDV_STOP=new Set(['richard','lgcy','richardlgcy','and','avec','with','minute','minutes','meeting','appel','call','legacy','coaching','rdv','meet','google','decouverte','gmail']);
+const nomOk=(p,ev)=>{const P=[p.prenom,p.insta,(p.email||'').split('@')[0]].map(x=>sansAcc(x).replace(/[^a-z0-9]/g,'')).filter(x=>x.length>=3);
+  const W=sansAcc((ev.t||'')+' '+(ev.who||'')).split(/[^a-z0-9]+/).filter(w=>w.length>=3&&!RDV_STOP.has(w)&&!/^\d+$/.test(w));return W.some(w=>P.some(x=>x.includes(w)||w.includes(x)))};
+const mnH=h=>{const [a,b]=String(h||'0:0').split(':').map(Number);return a*60+b};
+async function gTrouve(p,dd,hh){
+  if(!G.on||!await gTok(true))return null;
+  await gLoad(lundiDe(dd));
+  const L=gLibres().filter(x=>x.d===dd).map(x=>({x,n:nomOk(p,x),dt:Math.abs(mnH(x.h)-mnH(hh))})).filter(o=>o.n||(o.x.cal&&o.dt<=60));
+  L.sort((a,b)=>(b.n-a.n)||(a.dt-b.dt));return L[0]?L[0].x:null;
+}
+const slotsG=p=>{const L=gLibres().filter(x=>x.d>=TODAY&&diff(x.d)<=14).map(x=>({x,n:nomOk(p,x)})).sort((a,b)=>(b.n-a.n)||(a.x.d+a.x.h).localeCompare(b.x.d+b.x.h)).slice(0,4);
+  return L.length?`<p class="sub" style="flex-basis:100%;margin:2px 0 0">Déjà dans ton Google Agenda : touche-le pour le relier (pas de doublon)</p>${L.map(o=>`<button class="btn sm ${o.n?'primary':''}" data-meetg="${esc(o.x.id)}">${fmtJ(o.x.d)} · ${o.x.h} · ${esc(o.x.t.length>34?o.x.t.slice(0,32)+'…':o.x.t)}</button>`).join('')}<p class="sub" style="flex-basis:100%;margin:6px 0 0">Ou un nouveau créneau :</p>`:''};
 const ggDay=dIso=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean));return Object.values(G.cache).flat().filter(x=>x.d===dIso&&!mine.has(x.id))};
 const gBadge=()=>!G.cid?'':!G.on?'<button class="btn sm" data-gconnect>Connecter Google Agenda</button>':gValid()?'<span class="badge plain">Google Agenda relié</span>':'<button class="btn sm" data-gconnect>Reconnecter Google</button>';
 
@@ -1571,7 +1587,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.mo!==undefined){mo=t.dataset.mo==='0'?0:mo+(+t.dataset.mo);render();return}
   if(t.dataset.mday){selDay=t.dataset.mday;wk=Math.floor((new Date(selDay+'T12:00:00')-monday(0))/(7*DAY));agMode='semaine';try{localStorage.setItem('qg_agmode',agMode)}catch(_){}render();return}
   if(t.dataset.ev){openEvent(t.dataset.ev);return}
-  if(t.dataset.delev){const id=t.dataset.delev;const ev=S.agenda.find(x=>x.id===id);if(ev&&ev.gcal)await gDel(ev.gcal);await del('agenda',id);S.agenda=S.agenda.filter(x=>x.id!==id);closeSheet();render();toast('Supprimé');return}
+  if(t.dataset.delev){const id=t.dataset.delev;const ev=S.agenda.find(x=>x.id===id);const gx=ev&&ev.gcal?await gDel(ev.gcal):'';await del('agenda',id);S.agenda=S.agenda.filter(x=>x.id!==id);closeSheet();render();toast(gx==='ext'?'Retiré du QG · il reste dans ton Google Agenda':'Supprimé');return}
   if(t.dataset.acc){const [dd,k]=t.dataset.acc.split('|');const pl=PLAGES().find(x=>x.kind===k);await addEvent({d:dd,h:pl.h,e:pl.e,t:pl.t,s:pl.s,k:'task',kind:k,auto:true});render();toast("Ajouté à l'agenda");return}
   if(t.hasAttribute('data-accall')){const mon=monday(wk);let c=0;for(let i=0;i<7;i++){const x=new Date(mon);x.setDate(mon.getDate()+i);const di=iso(x);for(const pl of propos(di)){await addEvent({d:di,h:pl.h,e:pl.e,t:pl.t,s:pl.s,k:'task',kind:pl.kind,auto:true});c++}}render();toast(`${c} plages ajoutées`);return}
   if(t.hasAttribute('data-dictee')){openDictee();return}
@@ -1630,7 +1646,8 @@ document.addEventListener('click',async e=>{
   if(t.dataset.push){const nd=iso(d(Math.max(0,diff(p.next_date||TODAY))+(+t.dataset.push)));await upd('prospects',p.id,{next_date:nd},p);await addNote(p,`Relance repoussée au ${fmtS(nd)}.`);render();openSheet(p.id);toast('Relance repoussée');return}
   if(t.hasAttribute('data-done')){openFait(p,'fait');return}
   if(t.hasAttribute('data-chg')){openFait(p,'chg');return}
-  if(t.hasAttribute('data-slots')){const s=$('slots');if(!s)return;s.hidden=!s.hidden;if(!s.hidden)s.scrollIntoView({block:'center',behavior:reduced?'auto':'smooth'});return}
+  if(t.hasAttribute('data-slots')){const s=$('slots');if(!s)return;s.hidden=!s.hidden;if(!s.hidden){s.scrollIntoView({block:'center',behavior:reduced?'auto':'smooth'});if(G.on&&gValid())gProches().then(()=>{const b=$('slots-g');if(b)b.innerHTML=slotsG(p)})}return}
+  if(t.dataset.meetg){const ge=gLibres().find(x=>x.id===t.dataset.meetg);if(ge)await calerMeet(p,ge.d,ge.h,ge);return}
   if(t.hasAttribute('data-meetcustom')){formSheet('Caler l\'appel',[{k:'d',l:'Date',type:'date',v:iso(d(1))},{k:'h',l:'Heure',type:'time',v:'18:00'}],'Caler',async g=>{await calerMeet(p,g.d,g.h)});return}
   if(t.dataset.meet!==undefined){const [dd,hh]=t.dataset.meet.split('|');await calerMeet(p,dd,hh);return}
   if(t.hasAttribute('data-lm')){await lmSent(p);return}
@@ -1796,13 +1813,14 @@ function openFait(p,mode){
   });
 }
 async function lmSent(p){const patch={lm_envoye:TODAY};if(['nouveau','contacte'].includes(p.etape)){patch.etape='contacte';patch.chance=BASE.contacte;patch.action=NEXT.contacte;patch.next_date=iso(d(2))}await upd('prospects',p.id,patch,p);await addNote(p,'Lead magnet envoyé.');render();openSheet(p.id);toast('Lead magnet noté · prochaine étape : caler le R1')}
-async function calerMeet(p,dd,hh){
+async function calerMeet(p,dd,hh,ge0){
   const r=quelR(p),k=r==='r1'?'r1':'r2c',from=p.etape;
-  await addEvent({d:dd,h:hh,e:plus(hh,30),t:r.toUpperCase()+' · '+p.prenom,s:r==='r1'?'Appel découverte':"Présentation de l'offre",k:'meet',pid:p.id});
+  const ge=ge0||await gTrouve(p,dd,hh);if(ge){dd=ge.d;hh=ge.h}
+  await addEvent({d:dd,h:hh,e:ge&&ge.e&&ge.e>hh?ge.e:plus(hh,30),t:r.toUpperCase()+' · '+p.prenom,s:r==='r1'?'Appel découverte':"Présentation de l'offre",k:'meet',pid:p.id,gcal:ge?ge.id:null,meet:ge?ge.meet:null});
   await upd('prospects',p.id,{etape:k,chance:BASE[k],action:NEXT[k],next_date:dd},p);
   if(from!==k)await addNote(p,`« ${etapeT(from)} » → « ${etapeT(k)} »`);
-  await addNote(p,`${r.toUpperCase()} calé ${fmtJ(dd)} à ${hh}.`);
-  closeSheet();render();openSheet(p.id);toast(nextMeet(p)?`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · lien Meet prêt, envoie-le depuis la fiche`:`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · pense à envoyer le lien Meet`);
+  await addNote(p,`${r.toUpperCase()} calé ${fmtJ(dd)} à ${hh}${ge?(ge.cal?' (réservé par Calendly)':' (déjà dans Google Agenda)'):''}.`);
+  closeSheet();render();openSheet(p.id);toast(ge?`${r.toUpperCase()} ${fmtJ(dd)} ${hh} : déjà dans ton Google Agenda${ge.cal?' (Calendly)':''}, relié sans doublon`:nextMeet(p)?`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · lien Meet prêt, envoie-le depuis la fiche`:`${r.toUpperCase()} calé ${fmtJ(dd)} ${hh} · pense à envoyer le lien Meet`);
 }
 document.addEventListener('input',e=>{if(e.target.id==='as-txt')AS.texte=e.target.value;else if(e.target.id==='as-cons')AS.consigne=e.target.value});
 document.addEventListener('change',e=>{if(e.target.id==='as-sel'){AS.sel=e.target.value;if(AS.res)asRefresh()}else if(e.target.id==='as-file'){const f=e.target.files;asAdd(f).then(()=>{});}});
