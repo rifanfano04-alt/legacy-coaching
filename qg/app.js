@@ -50,7 +50,27 @@ const T=t=>SB.from(t);
 async function upd(table,id,patch,local){const de=table==='prospects'&&local&&patch.etape&&patch.etape!==local.etape?local.etape:null;await q(T(table).update(patch).eq('id',id));if(local)Object.assign(local,patch);if(de)T('etapes').insert({prospect_id:id,de,vers:patch.etape,jour:TODAY}).then(r=>{if(!r.error)(S.eh=S.eh||[]).push({prospect_id:id,vers:patch.etape,jour:TODAY})},()=>{})}
 async function ins(table,row){const r=await q(T(table).insert(row).select().single());return r}
 async function del(table,id){await q(T(table).delete().eq('id',id))}
-async function setReg(cle,valeur){await q(T('reglages').upsert({cle,valeur}));S.reg[cle]=valeur}
+// Deux écrans ouverts (qg-v49) : on n'envoie que ce qui a changé ; la base le fusionne avec ce que l'autre écran a déjà enregistré (fonction reg_patch)
+const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const isPrimArr=v=>Array.isArray(v)&&v.every(x=>x===null||typeof x!=='object');
+async function setReg(cle,valeur){
+  const old=S.reg[cle];
+  if(isObj(valeur)&&(old===undefined||isObj(old))){
+    const o=old||{},pose={},enleve=[];
+    for(const k of Object.keys(valeur)){if(valeur[k]===undefined){if(k in o)enleve.push(k);continue}if(JSON.stringify(valeur[k])!==JSON.stringify(o[k]))pose[k]=valeur[k]}
+    for(const k of Object.keys(o))if(!(k in valeur))enleve.push(k);
+    if(!Object.keys(pose).length&&!enleve.length){S.reg[cle]=valeur;return}
+    const {data,error}=await SB.rpc('reg_patch',{c:cle,pose,enleve});
+    if(!error&&isObj(data)){S.reg[cle]=data;return}
+    console.warn('reg_patch',error);
+  }else if(isPrimArr(valeur)&&(old===undefined||isPrimArr(old))){
+    const o=old||[],plus=valeur.filter(x=>!o.includes(x)),moins=o.filter(x=>!valeur.includes(x));
+    const r=await T('reglages').select('valeur').eq('cle',cle);
+    const cur=!r.error&&r.data&&r.data[0]&&isPrimArr(r.data[0].valeur)?r.data[0].valeur:o;
+    valeur=[...cur.filter(x=>!moins.includes(x)),...plus.filter(x=>!cur.includes(x))];
+  }
+  await q(T('reglages').upsert({cle,valeur}));S.reg[cle]=valeur;
+}
 
 async function loadAll(){
   const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co,pf,rr,eh]=await Promise.all([
@@ -369,7 +389,7 @@ function vCRM(){
   const list=crmList();
   return `<section class="block"><div class="bh"><h2 class="t">Prospects</h2><span class="badge plain" id="crm-n">${list.length}</span><span class="right"><label class="srch${rech?' on':''}">${ICON_LOUPE}<input id="crm-q" type="search" placeholder="Rechercher un nom" aria-label="Rechercher un prospect par nom" autocomplete="off" spellcheck="false" value="${esc(rech)}"><button type="button" class="x" data-rechx aria-label="Effacer la recherche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></label><button class="btn sm primary" data-add>+ Nouveau prospect</button></span></div>
   <div class="cvue" role="tablist" aria-label="Affichage"><button role="tab" aria-selected="${crmVue!=='liste'}" class="${crmVue!=='liste'?'on':''}" data-cvue="closing">Tableau de closing</button><button role="tab" aria-selected="${crmVue==='liste'}" class="${crmVue==='liste'?'on':''}" data-cvue="liste">Liste</button></div>
-  ${crmVue!=='liste'?'</section>'+vClosing():''}${crmVue==='liste'?`<div class="pills" style="gap:6px;margin-bottom:14px"><button class="btn sm ${filtre==='all'?'on':''}" data-filtre="all">Tous</button>${ETAPES.map(e=>`<button class="btn sm ${filtre===e.k?'on':''}" data-filtre="${e.k}">${e.t} <span class="num" style="opacity:.6">${S.prospects.filter(p=>p.etape===e.k).length}</span></button>`).join('')}</div>
+  ${crmVue!=='liste'?'</section>'+vClosingAvecPertes():''}${crmVue==='liste'?`<div class="pills" style="gap:6px;margin-bottom:14px"><button class="btn sm ${filtre==='all'?'on':''}" data-filtre="all">Tous</button>${ETAPES.map(e=>`<button class="btn sm ${filtre===e.k?'on':''}" data-filtre="${e.k}">${e.t} <span class="num" style="opacity:.6">${S.prospects.filter(p=>p.etape===e.k).length}</span></button>`).join('')}</div>
   ${filtre==='perdu'?raisonsHTML():filtre==='suivi'?'<p class="sub" style="color:var(--muted);margin:-4px 0 16px;max-width:620px">Les prospects pas prêts pour l\'instant. Le jour venu, ils remontent tout seuls dans « À relancer ».</p>':''}
   <div id="crm-list">${crmListHTML(list)}</div></section>`:''}`;
 }
@@ -389,13 +409,34 @@ document.addEventListener('keydown',e=>{
   if(route==='crm'&&$('crm-q')&&((e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))||(e.key==='k'&&(e.metaKey||e.ctrlKey)))){e.preventDefault();$('crm-q').focus();$('crm-q').select()}
 });
 document.addEventListener('click',e=>{if(e.target.closest('[data-rechx]')){e.preventDefault();rech='';const i=$('crm-q');i.value='';majRech();i.focus()}});
-// Pourquoi on perd des ventes : une ligne par raison, la plus fréquente en premier
-function raisonsHTML(){
+// Pourquoi je perds (qg-v49) : les raisons écrites à la main, rangées en grandes familles (la plus fréquente en premier), avec des exemples
+const PERTES=[
+  ['Pas le moment',/moment|plus tard|reviendra|pas maintenant|testera|rappeler/],
+  ['Argent',/prix|fonds|\bcher\b|argent|budget|moyens|financ|payer|etudiant/],
+  ['Pas intéressé par un coaching',/pas interess|nope|non du tout|ne cherche pas|pas envie|pas besoin|tout seul/],
+  ['Déjà coaché ou dans une team',/coach|suivi par|team|deja avec|club/],
+  ['Pas la cible (pas de street lifting)',/jamais essaye|pas de sl|muscu|pas \+ que|transformation|pas encore de traction|pas de compete|calisth/],
+  ['Ne répond plus',/repond|repons|ghost|vu sans|silence/],
+  ['Pas sérieux',/serieux/]];
+const familleDe=r=>{const t=sansAcc(r);if(!t)return 'Pas précisée';for(const [k,re] of PERTES)if(re.test(t))return k;return 'Autre'};
+// raison choisie ; si c'est « Autre » (ou rien), on va chercher la vraie raison dans ses notes (« vocal vu, sans réponse »…)
+const NOTE_AUTO=/^(ajoute au crm|fait :|«|offre perso|follow-up :)/;
+const raisonDe=p=>{
+  let a=(p.action||'').trim();
+  if(!a)for(const n of notesOf(p)){const m=String(n.t||'').match(/raison : (.+)$/);if(m){a=m[1].trim();break}}
+  if(a&&familleDe(a)!=='Autre')return a;
+  for(const n of notesOf(p)){const t=String(n.t||'');if(NOTE_AUTO.test(sansAcc(t))||/raison : /.test(t))continue;
+    for(const ph of t.split(/(?<=[.;!?])\s+|\s+→\s+/)){const s=ph.replace(/^(bilan|synchro) dm[^:]*:\s*/i,'').replace(/[.;]\s*$/,'').trim();const f=familleDe(s);if(f!=='Autre'&&f!=='Pas précisée')return s}}
+  return a};
+function pertesHTML(seule){
   const L=S.prospects.filter(p=>p.etape==='perdu');if(!L.length)return '';
-  const c={};L.forEach(p=>{const r=(p.action||'').trim()||'Non précisée';c[r]=(c[r]||0)+1});
-  const R=Object.entries(c).sort((a,b)=>b[1]-a[1]),mx=R[0][1];
-  return `<div class="lines" style="margin:0 0 18px;max-width:520px">${R.map(([r,n],i)=>`<div class="line"><span class="l">${esc(r)}</span><span class="r num">${n} · ${Math.round(n/L.length*100)} %</span><span class="meter loss"><i class="${i?'':'hot'}" style="width:${n/mx*100}%"></i></span></div>`).join('')}</div>`;
+  const c={};L.forEach(p=>{const r=raisonDe(p),k=familleDe(r);(c[k]=c[k]||[]).push(r)});
+  const R=Object.entries(c).sort((a,b)=>b[1].length-a[1].length),mx=R[0][1].length,nS=suivis().length;
+  const corps=`<div class="lines pertes">${R.map(([k,ex],i)=>{const ux=[...new Set(ex.filter(e=>e&&sansAcc(e)!==sansAcc(k)))].slice(0,3);return `<div class="line"><span class="l">${esc(k)}${ux.length?`<small>${ux.map(e=>'« '+esc(e.length>70?e.slice(0,68)+'…':e)+' »').join(' · ')}</small>`:''}</span><span class="r num">${ex.length} · ${Math.round(ex.length/L.length*100)} %</span><span class="meter loss"><i class="${i?'':'hot'}" style="width:${ex.length/mx*100}%"></i></span></div>`}).join('')}</div>`;
+  if(seule)return corps;
+  return `<section class="block"><div class="bh"><h2 class="t">Pourquoi je perds</h2><span class="sub">${L.length} perdu${L.length>1?'s':''} depuis le début${nS?` · + ${nS} à recontacter plus tard`:''}</span></div>${corps}</section>`;
 }
+const raisonsHTML=()=>{const h=pertesHTML(true);return h?`<div style="margin:0 0 18px;max-width:760px">${h}</div>`:''};
 // Profil Instagram relevé par Claude à la récolte (reglages.ig_profils = { id compte : { n: nom, b: bio, a: abonnés, p: photo en data:image } })
 const PROF=x=>(S.prof||{})[x.id]||{};
 const photoOk=u=>typeof u==='string'&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u);
@@ -414,6 +455,7 @@ function igFiche(x){
       ${f.b?`<p class="igbio">${esc(f.b)}</p>`:`<p class="igbio vide">${f.n||f.a!=null?'Pas de bio.':'Profil pas encore relevé.'}</p>`}
       <p class="igsrc">${esc(v.src||'')}${reel?' · « '+esc(videoT(reel))+' »':''}</p>
       ${v.quote?`<blockquote class="igq">« ${esc(v.quote)} »</blockquote>`:''}
+      ${env&&envDe(x).v&&msgPour(x,envDe(x).v)?`<p class="igmsg"><span class="tag violet">Message ${esc(lettreMsg(envDe(x).v))}</span> ${esc(msgPour(x,envDe(x).v))}</p>`:''}
       <div class="igact">${!x.fait?`<button class="btn sm ${env?'primary':''}" data-igenv="${x.id}" title="Claude lui envoie le message sur Instagram, puis coche la case s'il est bien parti">${env?'✓ À envoyer':'Envoyer'}</button>`:''}<a class="btn sm" href="${igUrl(x.handle)}" target="_blank" rel="noopener" aria-label="Voir le profil sur Instagram" title="Voir le profil sur Instagram">${ICON.ig}</a><button class="btn sm" data-igprospect="${x.id}" title="En faire un prospect">→ CRM</button><button class="btn sm" data-igdel="${x.id}" aria-label="Retirer de la liste" title="Retirer de la liste">✕</button><button class="btn sm igok ${x.fait?'on':''}" data-ig="${x.id}" title="${x.fait?'Annuler':'Je lui ai écrit moi-même'}">${x.fait?'✓ Contacté':'Fait'}</button></div>
     </div></article>`;
 }
@@ -430,6 +472,7 @@ function vProsp(){
   const nE=nEnv();
   return `
   <div class="kpis">${stats.map((s,i)=>`<div class="kpi"><span class="lab">${s.t}${i?`<span class="tag neutral">${stats[i-1].n?Math.round(s.n/stats[i-1].n*100)+' %':'—'}</span>`:'<span class="tag up">7 jours</span>'}</span><span class="val">${num(s.n)}</span></div>`).join('')}</div>
+  ${msgBlock()}
   <section class="block"><div class="bh"><h2 class="t">À contacter</h2><span class="badge plain">${rest} restant${rest>1?'s':''}</span>${nE?`<span class="badge plain">${nE} à envoyer par Claude</span>`:''}<span class="right"><button class="btn sm" data-addig>+ Ajouter un @</button></span></div>
     <p class="sub igaide">Touche <b>Envoyer</b> sur ceux que tu valides : Claude leur écrit et coche la case quand le message est parti. Photo ou pseudo : ouvre le profil Instagram.</p>
     ${todayBlock()}
@@ -517,6 +560,33 @@ const isReel=v=>TYPES()[v.slug]==='reel';
 const IGREEL=()=>S.reg.ig_reel||{};
 // « Envoyer » : il demande à Claude d'envoyer le message validé ; Claude coche la case (et le compteur de DM) seulement si le message est vraiment parti
 const IGENV=()=>S.reg.ig_envoi||{};
+// Quel 1er message fait répondre (qg-v49) : reglages.ig_msgs = [{id, nom, pour:'com'|'like'|'tous', test, texte}] ; ig_comptes.msg = version envoyée ;
+// ig_envoi[id] = {d: date cochée, v: version choisie} (ancien format : la date seule)
+const MSGS=()=>Array.isArray(S.reg.ig_msgs)?S.reg.ig_msgs:[];
+const genreIG=x=>provOf(x).quote?'com':'like';
+const envDe=x=>{const e=IGENV()[x.id];return e?(typeof e==='object'?e:{d:e}):null};
+function choisirMsg(x){
+  const g=genreIG(x),act=MSGS().filter(m=>m.test&&m.texte);let L=act.filter(m=>m.pour===g);if(!L.length)L=act.filter(m=>m.pour==='tous');if(!L.length)L=act;if(!L.length)return null;
+  // à tour de rôle depuis le jour où la plus récente de ces versions a été créée (ou modifiée) : la moins donnée passe en premier
+  const d0=L.reduce((m,x)=>x.cree&&x.cree>m?x.cree:m,'0000');
+  const n=id=>S.ig.filter(y=>(!y.fait&&envDe(y)&&envDe(y).v===id)||(y.fait&&y.msg===id&&(y.fait_le||'')>=d0)).length;
+  return L.slice().sort((a,b)=>n(a.id)-n(b.id))[0].id;
+}
+const lettreMsg=id=>{const i=MSGS().filter(m=>m.texte).findIndex(m=>m.id===id);return i<0?'':String.fromCharCode(65+i)};
+function msgPour(x,id){const m=MSGS().find(y=>y.id===id);if(!m||!m.texte)return '';const f=PROF(x),pn=prenom(f.n||'').replace(/[^\p{L}'-]/gu,''),c=(provOf(x).src||'').match(/@([\w.]+)/);
+  return m.texte.replace(/\{pr[ée]nom\}/gi,pn&&pn.length>1?pn:'').replace(/Yo\s+!/,'Yo !').replace(/\{compte\}/gi,c?c[1]:'…')}
+function msgStats(){
+  const L=MSGS(),ids=[...new Set([...L.map(m=>m.id),...S.ig.filter(x=>x.fait&&x.msg).map(x=>x.msg)])],iR1=RANG.r1;
+  return ids.map(id=>{const E=S.ig.filter(x=>x.fait&&x.msg===id),R=E.filter(x=>x.repondu||x.prospect_id),P=E.map(x=>x.prospect_id&&S.prospects.find(p=>p.id===x.prospect_id)).filter(Boolean);
+    return {id,m:L.find(m=>m.id===id)||{id,nom:id,texte:''},n:E.length,r:R.length,a:P.filter(p=>p.etape==='gagne'||atteint(p)>=iR1).length,s:P.filter(p=>p.etape==='gagne').length}}).filter(x=>x.n||x.m.test);
+}
+function msgBlock(){
+  const T_=msgStats();if(!T_.length)return '';
+  const tx=x=>x.n?x.r/x.n:0,best=T_.filter(x=>x.n>=30).sort((a,b)=>tx(b)-tx(a))[0];
+  return `<section class="block"><div class="bh"><h2 class="t">Quel 1er message fait répondre</h2><span class="sub">depuis le début · une réponse = il t'a répondu (synchro des DM) ou il est passé au CRM</span><span class="right"><button class="btn sm" data-msgadd>+ Nouvelle version</button></span></div>
+    <div class="tw tw-d"><table class="tmsg"><thead><tr><th>Message</th><th class="r">Envoyés</th><th class="r">Réponses</th><th class="r">Taux</th><th class="r">Appels calés</th><th class="r">Signés</th><th></th></tr></thead><tbody>${T_.map(x=>`<tr><td class="wrap"><b>${lettreMsg(x.id)?lettreMsg(x.id)+' · ':''}${esc(x.m.nom)}</b>${x.m.texte?`<small>${esc(x.m.texte)}</small>`:''}</td><td class="r num">${x.n}</td><td class="r num">${x.r}</td><td class="r num">${x.n?`<span class="tag ${best&&best.id===x.id&&T_.filter(y=>y.n>=30).length>1?'up':'neutral'}">${pc(x.r,x.n)}</span>`:'—'}</td><td class="r num">${x.a}</td><td class="r num">${x.s}</td><td class="r"><span class="quick" style="justify-content:flex-end">${x.m.texte?`<button class="btn sm ${x.m.test?'primary':''}" data-msgtest="${esc(x.id)}" title="${x.m.test?'Le QG le donne aux comptes que tu coches':'Plus donné aux nouveaux comptes'}">${x.m.test?'En test':'Arrêté'}</button><button class="btn sm" data-msgedit="${esc(x.id)}">Modifier</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>
+    <p class="empty" style="margin-top:10px">Pour comparer deux messages : mets-les « En test ». Le QG les donne à tour de rôle aux comptes que tu coches « Envoyer », et Claude envoie le bon. Attends au moins 30 envois par version avant de juger.</p></section>`;
+}
 const nEnv=()=>S.ig.filter(x=>!x.fait&&IGENV()[x.id]).length;
 const reelsPub=()=>S.videos.filter(v=>isReel(v)&&v.statut===4).sort((a,b)=>(b.publiee_le||'').localeCompare(a.publiee_le||''));
 const slugify=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,32).replace(/-+$/,'');
@@ -703,9 +773,19 @@ function vAgenda(){
     <div class="dayview"><div class="agenda">${dl.length?dl.map(e=>`<div class="ev ${e.g?'gg':e.k}"><span class="h">${e.h||'—'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}${e.e?' · jusqu\'à '+e.e:''}</span></span>${e.g?`<a class="btn sm" href="${esc(e.url||'#')}" target="_blank" rel="noopener">Google</a>`:`<span class="quick">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:`<button class="btn sm" data-ev="${e.id}">…</button>`}</span>`}</div>`).join(''):'<p class="empty">Rien ce jour-là.</p>'}</div></div>`}
   </section>`;
 }
+// Sauvegardes (qg-v49) : copie complète de la base chaque nuit (fonction faire_sauvegarde, tâche qg-sauvegarde), 14 gardées
+let SAUV=null;
+async function sauvLoad(){const r=await T('sauvegardes').select('id,created_at,taille').order('created_at',{ascending:false});SAUV=r.error?{err:true,l:[]}:{l:r.data||[]};if(route==='reglages')render()}
+function sauvBlock(){
+  if(!SAUV){sauvLoad();return '<section class="block"><div class="bh"><h2 class="t">Sauvegardes</h2></div><p class="empty">Lecture…</p></section>'}
+  const L=SAUV.l,d=x=>new Date(x).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  return `<section class="block"><div class="bh"><h2 class="t">Sauvegardes</h2><span class="sub">copie complète de ta base chaque nuit · les 14 dernières sont gardées</span><span class="right"><button class="btn sm" data-sauvnow>Sauvegarder maintenant</button></span></div>
+    ${SAUV.err?'<p class="empty">Sauvegardes illisibles pour l\'instant.</p>':L.length?`<div class="lines">${L.slice(0,5).map((x,i)=>`<div class="line"><span class="l">${esc(d(x.created_at))}${i?'':' <span class="tag up">la plus récente</span>'}<small>${((+x.taille||0)/1e6).toLocaleString('fr-FR',{maximumFractionDigits:1})} Mo</small></span><span class="r"><button class="btn sm" data-sauvdl="${x.id}">Télécharger</button></span></div>`).join('')}</div>${L.length>5?`<p class="empty" style="margin-top:8px">+ ${L.length-5} plus ancienne${L.length-5>1?'s':''}</p>`:''}`:'<p class="empty">Aucune sauvegarde pour l\'instant.</p>'}
+    <p class="empty" style="margin-top:10px">De temps en temps, télécharge la plus récente et range-la sur ton ordi ou ton Drive : si un jour Supabase a un souci, c'est elle qui te sauve. En cas de pépin, demande à Claude de la remettre.</p></section>`;
+}
 function vReglages(){
   const pl=S.reg.plages||[];
-  return `<section class="block"><div class="bh"><h2 class="t">Objectif du jour</h2></div>
+  return sauvBlock()+`<section class="block"><div class="bh"><h2 class="t">Objectif du jour</h2></div>
     <div class="setrow"><span>DM à envoyer par jour<small>+ les relances du jour</small></span><span class="stepper"><button data-dm="-5" aria-label="Moins">−</button><span class="num">${OBJ_DM()}</span><button data-dm="5" aria-label="Plus">+</button></span></div>
     <div class="setrow"><span>Plages proposées dans l'agenda<small>${pl.map(p=>`${esc(p.t)} ${p.h} → ${p.e}`).join(' · ')||'—'} · jamais le dimanche</small></span><span class="quick">${pl.map((p,i)=>`<button class="btn sm" data-plage="${i}">${esc(p.kind)} ${p.h}</button>`).join('')}</span></div>
     <div class="setrow"><span>Objectif d'encaissement du mois</span><span class="stepper"><button data-obj="-250" aria-label="Moins">−</button><span class="num">${eur(OBJ())}</span><button data-obj="250" aria-label="Plus">+</button></span></div></section>
@@ -807,9 +887,10 @@ function openEdit(p){
 const RAISONS=['Prix','Pas le moment','Ne répond plus','Pas sérieux','Autre'];
 function openPerdu(p){
   showSheet(`<div class="sh"><div class="avb">${ini(p.prenom)}</div><div><h3>${esc(prenom(p.prenom))} : perdu</h3><span class="sub" style="color:var(--muted);font-size:12px">écris pourquoi, en quelques mots</span></div>${X}</div>
-  <form class="sb form" id="pdform"><div class="field"><label for="pd-r">Pourquoi</label><textarea class="inp" id="pd-r" rows="3" required placeholder="Déjà coaché par un pote, ne veut pas payer de coaching…"></textarea></div></form>
+  <form class="sb form" id="pdform"><div class="field"><label for="pd-r">Pourquoi</label><div class="quick" style="margin-bottom:8px">${['Déjà coaché','Pas intéressé par un coaching','Argent','Pas le moment','Ne répond plus','Pas la cible'].map(r=>`<button type="button" class="btn sm" data-pdr="${esc(r)}">${esc(r)}</button>`).join('')}</div><textarea class="inp" id="pd-r" rows="3" required placeholder="Touche une raison ou écris-la : déjà coaché par un pote, ne veut pas payer…"></textarea></div></form>
   <div class="sf"><button class="btn" type="button" data-open="${p.id}">Annuler</button><button class="btn primary" form="pdform" type="submit">Classer perdu</button></div>`);
   $('pdform').addEventListener('submit',async e=>{e.preventDefault();const r=$('pd-r').value.trim();if(r)await moveTo(p,'perdu',null,r)});
+  sheet.querySelectorAll('[data-pdr]').forEach(b=>b.addEventListener('click',()=>{const r=$('pd-r');r.value=r.value.trim()?b.dataset.pdr+' · '+r.value.trim():b.dataset.pdr;r.focus()}));
   $('pd-r').focus();
 }
 // Follow-up : la situation du prospect + dans combien de temps on reprend des nouvelles
@@ -1027,6 +1108,7 @@ function perBar(){
   return `<div class="perbar"><div class="cvue per" role="tablist" aria-label="Période">${PERS.map(([k,t])=>`<button role="tab" aria-selected="${crmPer===k}" class="${crmPer===k?'on':''}" data-per="${k}">${t}</button>`).join('')}</div>
   ${crmPer!=='tout'?`<div class="pernav"><button class="ic" data-peroff="-1" aria-label="Période d'avant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button><span class="pl"><b>${esc(w.lab)}</b>${w.sub?`<small>${esc(w.sub)}</small>`:''}</span><button class="ic" data-peroff="1" aria-label="Période d'après" ${perOff>=0?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>${perOff<0?'<button class="btn sm" data-peroff="0">Revenir à aujourd\'hui</button>':''}</div>`:''}</div>`;
 }
+function vClosingAvecPertes(){return vClosing()+pertesHTML(false)}
 function vClosing(){
   const all=S.prospects,A=all.map(p=>[p,atteint(p)]);
   const nb=i=>A.filter(([p,r])=>r>=i).length,sig=all.filter(p=>p.etape==='gagne');
@@ -1395,10 +1477,10 @@ document.addEventListener('click',async e=>{
   if(t.hasAttribute('data-logout')){await SB.auth.signOut();location.reload();return}
   if(t.dataset.filtre){filtre=t.dataset.filtre;crmVue='liste';render();return}
   if(t.dataset.copy!==undefined){navigator.clipboard&&navigator.clipboard.writeText(t.dataset.copy).then(()=>toast('Copié'),()=>toast('Sélectionne le texte pour le copier'));return}
-  if(t.dataset.ig!==undefined){const x=S.ig.find(y=>y.id===t.dataset.ig);const fait=!x.fait;await upd('ig_comptes',x.id,{fait,fait_le:fait?TODAY:null},x);const nb=Math.max(0,dmToday()+(fait?1:-1));await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb;render();toast(fait?`@${x.handle} contacté · ${nb}/${OBJ_DM()}`:'Annulé');return}
+  if(t.dataset.ig!==undefined){const x=S.ig.find(y=>y.id===t.dataset.ig);const fait=!x.fait;await upd('ig_comptes',x.id,{fait,fait_le:fait?TODAY:null,msg:fait?((envDe(x)&&envDe(x).v)||x.msg||choisirMsg(x)):null},x);const nb=Math.max(0,dmToday()+(fait?1:-1));await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb;render();toast(fait?`@${x.handle} contacté · ${nb}/${OBJ_DM()}`:'Annulé');return}
   if(t.dataset.rlplay!==undefined){lireReel(t.dataset.rlplay);return}
   if(t.dataset.rlgarde!==undefined||t.dataset.rljet!==undefined){if(t.disabled)return;t.disabled=true;try{await trierReel(t.dataset.rlgarde||t.dataset.rljet,t.dataset.rlgarde!==undefined?'garde':'jete')}catch(_){t.disabled=false}return}
-  if(t.dataset.igenv!==undefined){const id=t.dataset.igenv;const m={...IGENV()};if(m[id])delete m[id];else m[id]=TODAY;await setReg('ig_envoi',m);render();return}
+  if(t.dataset.igenv!==undefined){const id=t.dataset.igenv,x=S.ig.find(y=>y.id===id);const m={...IGENV()};if(m[id])delete m[id];else{const v=x&&choisirMsg(x);m[id]=v?{d:TODAY,v}:TODAY}await setReg('ig_envoi',m);render();return}
   if(t.dataset.igdel!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Retirer ?';t.style.color='var(--red)';return}const id=t.dataset.igdel;const x0=S.ig.find(y=>y.id===id);await del('ig_comptes',id);if(x0&&x0.fait&&x0.fait_le===TODAY){const nb=Math.max(0,dmToday()-1);await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb}/* un compte coché aujourd'hui puis retiré ne compte plus comme DM envoyé */S.ig=S.ig.filter(y=>y.id!==id);render();toast('Retiré de la liste');return}
   if(t.dataset.rep!==undefined){const x=S.ig.find(y=>y.id===t.dataset.rep);await upd('ig_comptes',x.id,{repondu:!x.repondu},x);render();return}
   if(t.dataset.igprospect!==undefined){const x=S.ig.find(y=>y.id===t.dataset.igprospect);openAdd({prenom:x.handle.split(/[._]/)[0].replace(/^./,c=>c.toUpperCase()),insta:x.handle,source:'ig',igId:x.id,video_slug:IGREEL()[x.id]||null});return}
@@ -1416,6 +1498,17 @@ document.addEventListener('click',async e=>{
   if(t.dataset.delath!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const id=t.dataset.delath,a=S.athletes.find(x=>x.id===id);await del('athletes',id);S.athletes=S.athletes.filter(x=>x.id!==id);if(Object.prototype.hasOwnProperty.call(osLiens(),id)){const l={...osLiens()};delete l[id];await setReg('os_liens',l)}render();toast((a?prenom(a.prenom):'Athlète')+' supprimé');return}
   if(t.dataset.delvente!==undefined){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';t.style.color='var(--red)';return}const id=t.dataset.delvente,v=S.ventes.find(x=>x.id===id);await del('ventes',id);S.ventes=S.ventes.filter(x=>x.id!==id);const a0=v&&S.athletes.find(x=>x.prenom===v.prenom),pe=v&&/^Paiement (\d+)\//.exec(v.offre||''),px=pe&&planDe(a0);const mo=px?moisPlus(px.d0,+pe[1]-1):v&&/^Mensualité/.test(v.offre||'')?v.date.slice(0,7):null;if(mo){const M={...mensuels()};const a=a0;if(a&&M[a.id]&&(M[a.id].paye||[]).includes(mo)){M[a.id]={...M[a.id],paye:M[a.id].paye.filter(x=>x!==mo)};await setReg('mensuels',M)}}render();toast('Paiement supprimé'+(v?' · '+eur(v.montant):''));return}
   if(t.dataset.recu!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.recu),x=mensuelDe(a);if(!x)return;const mo=t.dataset.mo||MOIS;if(!x.plan&&!t.dataset.ok){formSheet('Reçu de '+prenom(a.prenom)+' · '+nomMois(mo),[{k:'m',l:'Montant reçu (€)',v:String(montantMois(x,mo)),type:'number'}],'Enregistrer',async g=>{const v=+String(g.m).replace(',','.');if(!(v>0))return toast('Mets un montant');closeSheet();t.dataset.ok='1';t.dataset.m=v;t.click()});return}t.disabled=true;const m=t.dataset.m?+t.dataset.m:montantMois(x,mo),n=x.plan?moisEcart(x.d0,mo)+1:0;const v=await ins('ventes',{date:TODAY,prenom:a.prenom,offre:x.plan?`Paiement ${n}/${x.plan.length} · ${a.offre||'Coaching'}`:'Mensualité · '+nomMois(mo),montant:m,mode:x.mode||'virement',facture:false,prospect_id:a.prospect_id||null});S.ventes.unshift(v);const nx={...x,paye:[...new Set([...(x.paye||[]),mo])].slice(-24)};await setReg('mensuels',{...mensuels(),[a.id]:nx});render();toast(prenom(a.prenom)+' · '+eur(m)+' reçu'+(x.plan?(planReste(nx)>0?' · reste '+eur(planReste(nx)):' · tout est payé'):''));return}
+  if(t.hasAttribute('data-sauvnow')){t.disabled=true;t.textContent='Sauvegarde…';const r=await SB.rpc('faire_sauvegarde');if(r.error){toast('Sauvegarde impossible : '+(r.error.message||'?'));t.disabled=false;t.textContent='Sauvegarder maintenant';return}await sauvLoad();toast('Sauvegarde faite');return}
+  if(t.dataset.sauvdl){t.disabled=true;const o=t.textContent;t.textContent='Préparation…';try{const r=await q(T('sauvegardes').select('created_at,donnees').eq('id',t.dataset.sauvdl));const x=r&&r[0];if(!x)throw new Error('introuvable');const b=new Blob([JSON.stringify({sauvegarde_du:x.created_at,tables:x.donnees})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='qg-sauvegarde-'+x.created_at.slice(0,10)+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Sauvegarde téléchargée')}catch(_){toast('Téléchargement impossible')}t.disabled=false;t.textContent=o;return}
+  if(t.dataset.msgtest){const L=MSGS().map(m=>m.id===t.dataset.msgtest?{...m,test:!m.test,cree:!m.test?TODAY:m.cree}:m);await setReg('ig_msgs',L);render();return}
+  if(t.hasAttribute('data-msgadd')||t.dataset.msgedit){const m=t.dataset.msgedit?MSGS().find(x=>x.id===t.dataset.msgedit):null;
+    formSheet(m?'Modifier le message':'Nouvelle version du 1er message',[
+      {k:'nom',l:'Nom (pour le reconnaître)',req:true,v:m?m.nom:'',ph:'A commenté · question sur son objectif'},
+      {k:'pour',l:'Pour qui',type:'select',v:m?m.pour:'com',opts:[{v:'com',t:'Ceux qui ont commenté'},{v:'like',t:'Ceux qui ont liké, sans commenter'},{v:'tous',t:'Tout le monde'}]},
+      {k:'texte',l:'Le message ({prénom} et {compte} sont remplis tout seuls)',type:'textarea',v:m?m.texte:'',ph:"Yo {prénom} ! J'ai vu ton com sous le réel de @{compte} 🔥 …"},
+      {k:'test',l:'En test',type:'select',v:m&&!m.test?'non':'oui',opts:[{v:'oui',t:'Oui : le QG le donne aux comptes cochés'},{v:'non',t:'Non'}]}
+    ],'Enregistrer',async g=>{if(!g.texte)return toast('Écris le message');const nv={id:m?m.id:'v'+Date.now().toString(36),nom:g.nom,pour:g.pour,texte:g.texte,test:g.test==='oui',cree:m&&m.texte===g.texte?(m.cree||null):TODAY};
+      const L=m?MSGS().map(x=>x.id===m.id?nv:x):[...MSGS(),nv];await setReg('ig_msgs',L);closeSheet();render();toast(m?'Message modifié':'Nouvelle version ajoutée')});return}
   if(t.dataset.athvue){athVue=t.dataset.athvue;try{localStorage.qgAthVue=athVue}catch(_){}render();return}
   if(t.dataset.athinfo!==undefined){const a=S.athletes.find(x=>x.id===t.dataset.athinfo);if(!a)return;const d=athData(a),I=d.I;
     formSheet('Données de '+prenom(a.prenom),[
@@ -1728,6 +1821,14 @@ scrim.addEventListener('click',closeSheet);
 function fromHash(){const h=location.hash.slice(1);route=TITLES[h]?h:'dashboard';if(h!=='crm'){filtre='all';rech=''}closeSheet();closePresent();render();countUp();window.scrollTo(0,0)}
 window.addEventListener('hashchange',fromHash);
 window.QG={S,SB,render,loadAll};
+// Revenir sur le QG après 2 min ailleurs (autre onglet, téléphone en veille) : on relit la base, l'autre écran a pu changer des choses (qg-v49)
+let cacheLe=0;
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden){cacheLe=Date.now();return}
+  if(!S.user||!cacheLe||Date.now()-cacheLe<120000||sheet.classList.contains('on'))return;
+  const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&ae.value)return;
+  const y=scrollY;try{await loadAll();render();scrollTo(0,y)}catch(_){}
+});
 
 // ---------- démarrage / connexion ----------
 async function start(){

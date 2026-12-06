@@ -706,3 +706,11 @@ table.tdon{min-width:1000px}
 table.tdon td.wrap{white-space:normal;min-width:96px;max-width:170px}
 table.tdon th,table.tdon td{padding-right:8px}
 table.tdon tfoot td{padding-top:12px;border-bottom:0;font-weight:500}
+
+/* qg-v49 : message prêt sur la carte, tableau des messages, exemples de pertes */
+.igmsg{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--fg);overflow-wrap:anywhere}
+.igmsg .tag{margin-right:4px}
+table.tmsg{min-width:760px}
+table.tmsg td.wrap{white-space:normal;min-width:260px;max-width:460px}
+table.tmsg td.wrap small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.pertes .line .l small{white-space:normal}
