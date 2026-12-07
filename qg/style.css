@@ -714,3 +714,25 @@ table.tmsg{min-width:760px}
 table.tmsg td.wrap{white-space:normal;min-width:260px;max-width:460px}
 table.tmsg td.wrap small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .pertes .line .l small{white-space:normal}
+/* Réels à refaire · qg-v53 : filtres, défilement sans fin, lecteur précédent / suivant */
+.rlfil{gap:6px;margin:12px 0 2px}
+.rltags{gap:6px;margin-top:2px}
+.rlfin{padding:6px 0 4px}
+.rlfin .empty{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rlsk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));column-gap:36px}
+.rlsk div{height:200px;border-top:1px solid var(--line);background:linear-gradient(90deg,transparent 0,rgba(255,255,255,.04) 40%,transparent 80%) 0 0/200% 100% no-repeat;animation:rlsk 1.2s cubic-bezier(.2,.8,.2,1) infinite}
+@keyframes rlsk{from{background-position:120% 0}to{background-position:-80% 0}}
+.rlload{width:100%;aspect-ratio:9/16;max-height:min(72vh,680px);display:grid;place-items:center}
+.rlload::after{content:"";width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.15);border-top-color:#fff;animation:rlrot .8s linear infinite}
+@keyframes rlrot{to{transform:rotate(360deg)}}
+
+
+
+@media (prefers-reduced-motion:reduce){.rlsk div,.rlload::after{animation:none}}
+.rlctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rlctl .btn{min-height:40px}
+.rlctl .btn svg{width:15px;height:15px}
+.rlctl .rlfl{min-width:44px;justify-content:center;font-size:16px}
+.rlctl .rlfl:disabled{opacity:.3;cursor:default}
+.rlctl .rlpos{margin-left:auto;font-size:12px}
+.rlsb .rlvid video,.rlsb .rlload{max-height:min(62vh,600px)}
