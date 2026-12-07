@@ -22,6 +22,8 @@ const prenom=s=>String(s||'').split(' ')[0];
 const rel=x=>{const n=diff(x);return n===0?"aujourd'hui":n===-1?'hier':n===1?'demain':n<0?`il y a ${-n} j`:`dans ${n} j`};
 const plus=(h,m)=>{const [a,b]=h.split(':').map(Number);const t=a*60+b+m;return String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
 const hm=t=>t?String(t).slice(0,5):'';
+// une ligne de la table agenda → un événement du QG (qg-v55 : plusieurs jours, répétition, jours retirés d'une série)
+const agMap=e=>({id:e.id,d:e.date,h:hm(e.debut),e:hm(e.fin),t:e.titre,s:e.sous_titre||'',k:e.type,kind:e.kind,auto:e.auto,pid:e.prospect_id,gcal:e.gcal_id||null,meet:e.meet_url||null,df:e.date_fin||null,rep:e.repete||null,rf:e.repete_fin||null,sauf:e.sauf||[]});
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const monday=(wk)=>{const m=new Date(T0);m.setDate(T0.getDate()-((T0.getDay()+6)%7)+wk*7);return m};
 
@@ -47,7 +49,7 @@ const PLAGES=()=>(S.reg.plages||[]).map(p=>({...p,t:p.kind==='prosp'?'Prospectio
 // ---------- accès base ----------
 async function q(p){const {data,error}=await p;if(error){console.error(error);toast('Erreur base : '+(error.message||'?'));throw error}return data}
 const T=t=>SB.from(t);
-async function upd(table,id,patch,local){const de=table==='prospects'&&local&&patch.etape&&patch.etape!==local.etape?local.etape:null;await q(T(table).update(patch).eq('id',id));if(local)Object.assign(local,patch);if(de)T('etapes').insert({prospect_id:id,de,vers:patch.etape,jour:TODAY}).then(r=>{if(!r.error)(S.eh=S.eh||[]).push({prospect_id:id,vers:patch.etape,jour:TODAY})},()=>{})}
+async function upd(table,id,patch,local){const de=table==='prospects'&&local&&patch.etape&&patch.etape!==local.etape?local.etape:null;await q(T(table).update(patch).eq('id',id));if(local)Object.assign(local,patch);if(de)T('etapes').insert({prospect_id:id,de,vers:patch.etape,jour:TODAY}).then(r=>{if(!r.error)(S.eh=S.eh||[]).push({prospect_id:id,de,vers:patch.etape,jour:TODAY})},()=>{})}
 async function ins(table,row){const r=await q(T(table).insert(row).select().single());return r}
 async function del(table,id){await q(T(table).delete().eq('id',id))}
 // Deux écrans ouverts (qg-v49) : on n'envoie que ce qui a changé ; la base le fusionne avec ce que l'autre écran a déjà enregistré (fonction reg_patch)
@@ -91,7 +93,7 @@ async function loadAll(){
     T('contrats').select('id,prospect_id,created_at,signe_le,signe_nom,prix').order('created_at',{ascending:false}).then(r=>r.error?null:r.data||[]),
     T('reglages').select('valeur').eq('cle','ig_profils').then(r=>r.error||!r.data||!r.data[0]?{}:r.data[0].valeur||{}),
     lireReelsBase(),
-    T('etapes').select('prospect_id,vers,jour').then(r=>r.error?[]:r.data||[],()=>[]),
+    T('etapes').select('prospect_id,de,vers,jour').then(r=>r.error?[]:r.data||[],()=>[]),
   ]);
   S.eh=eh||[];S.liens=li;S.contrats=co||[];S.contratsOk=co!==null;S.prof=pf||{};
   S.prospects=pr; S.notes={}; no.forEach(n=>{(S.notes[n.prospect_id]=S.notes[n.prospect_id]||[]).push({d:n.created_at.slice(0,10),t:n.texte,id:n.id})});
@@ -101,7 +103,7 @@ async function loadAll(){
   S.athletes=at; S.ventes=ve;
   // ancien « Contacté » sans lead magnet = encore au premier message (affichage seulement : la base change au prochain mouvement)
   S.prospects.forEach(p=>{if(p.etape==='contacte'&&!p.lm_envoye&&p.source!=='prepa')p.etape='nouveau'});
-  S.agenda=ag.map(e=>({id:e.id,d:e.date,h:hm(e.debut),e:hm(e.fin),t:e.titre,s:e.sous_titre||'',k:e.type,kind:e.kind,auto:e.auto,pid:e.prospect_id,gcal:e.gcal_id||null,meet:e.meet_url||null}));
+  S.agenda=ag.map(agMap);
   S.reg={}; re.forEach(r=>S.reg[r.cle]=r.valeur);
   S.offres=of; S.scripts=ms;
   await convertLeads();
@@ -203,11 +205,11 @@ function choisirMois(c){const ca=!!c.dataset.camo,mo=ca?c.dataset.camo:c.dataset
 document.addEventListener('click',e=>{const c=e.target.closest('[data-camo],[data-signmo]');if(c)choisirMois(c)});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const c=e.target.closest&&e.target.closest('[data-camo],[data-signmo]');if(!c)return;e.preventDefault();choisirMois(c)});
 const hist12=()=>{const out=[];for(let i=11;i>=0;i--){const x=new Date(T0.getFullYear(),T0.getMonth()-i,1);out.push({m:x.toLocaleDateString('fr-FR',{month:'short'}).replace('.',''),mo:x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'),v:caMois(x.getFullYear(),x.getMonth())})}return out};
-const dayEv=dIso=>S.agenda.filter(e=>e.d===dIso).concat(ggDay(dIso)).sort((a,b)=>(a.h||'').localeCompare(b.h||''));
+const dayEv=dIso=>qgDay(dIso).concat(ggDay(dIso)).sort((a,b)=>(a.h||'').localeCompare(b.h||''));
 const propos=dIso=>{if(diff(dIso)<0||new Date(dIso+'T12:00:00').getDay()===0)return[];const evs=dayEv(dIso);return PLAGES().filter(pl=>!evs.some(e=>e.kind===pl.kind)&&!evs.some(e=>e.h&&e.e&&e.h<pl.e&&e.e>pl.h))};
 const fill=(s,p)=>String(s).replace(/\{prénom\}/g,p?prenom(p.prenom):'').replace(/\{vidéo\}/g,p&&p.video_slug?videoT(p.video_slug):'la vidéo');
 const actOf=p=>{const w=Array(12).fill(0);notesOf(p).forEach(n=>{const k=11-Math.floor(-diff(n.d)/7);if(k>=0&&k<12)w[k]++});return w};
-const slots=()=>{const out=[];for(let i=1;i<=6&&out.length<3;i++){const dd=iso(d(i));const dow=new Date(dd+'T12:00:00').getDay();if(dow===0)continue;for(const h of ['12:30','18:00','19:00']){const e=plus(h,30);if(!S.agenda.some(x=>x.d===dd&&x.h&&x.e&&x.h<e&&x.e>h)){out.push({d:dd,h});break}}}return out};
+const slots=()=>{const out=[];for(let i=1;i<=6&&out.length<3;i++){const dd=iso(d(i));const dow=new Date(dd+'T12:00:00').getDay();if(dow===0)continue;for(const h of ['12:30','18:00','19:00']){const e=plus(h,30);if(!dayEv(dd).some(x=>x.h&&x.e&&x.h<e&&x.e>h)){out.push({d:dd,h});break}}}return out};
 
 // ---------- icônes ----------
 const ICON={
@@ -350,7 +352,7 @@ function vDash(){
   <div class="split first">
     <section class="block"><div class="bh"><h2>Aujourd'hui</h2><span class="sub">${T0.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</span><span class="right"><a class="btn sm" href="#prospection">Prospecter</a><a class="btn sm" href="#agenda">Agenda</a><button class="btn sm" data-newvideo>+ Idée</button></span></div>
       ${todayBlock()}
-      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev ${e.k}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
+      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev${e.g&&!e.cal?' gg':''}" style="--c:${catOf(e).c}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(titre(e))}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
     </section>
     <section class="block"><div class="bh"><h2>À relancer</h2><span class="right"><a class="btn sm" href="#crm">Tout le CRM</a></span></div>
       <div class="lines">${todo.length?todo.slice(0,REL_N).map(relLine).join('')+(todo.length>REL_N?`<details class="plus" data-rel ${REL_OPEN?'open':''}><summary><span class="o">Voir les ${todo.length-REL_N} autres</span><span class="c">Réduire</span></summary>${todo.slice(REL_N).map(relLine).join('')}</details>`:''):'<p class="empty">Rien en retard.</p>'}</div>
@@ -831,43 +833,179 @@ function vVentes(){
   <div class="tw"><table><thead><tr><th>Date</th><th>Athlète</th><th>Offre</th><th>Mode</th><th class="r">Montant</th><th>Facture</th></tr></thead><tbody>${rows.map(v=>`<tr><td class="num date">${fmtS(v.date)}</td><td class="name">${esc(v.prenom)}</td><td>${esc(v.offre||'')}</td><td><span class="pill ${v.mode==='stripe'?'src-ig':'st-nouveau'}">${esc(v.mode)}</span></td><td class="r num">${eur(v.montant)}${fraisV(v)?`<small style="display:block;color:var(--dim)">−${eur2(fraisV(v))}</small>`:''}</td><td><span class="quick">${v.facture?'<span class="tag up">Envoyée</span>':`<button class="btn sm" data-fact="${v.id}">Marquer envoyée</button>`}<button class="btn sm" data-delvente="${v.id}" aria-label="Supprimer ce paiement" title="Supprimer">✕</button></span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Aucun paiement noté.</td></tr>'}</tbody></table></div>
   <div class="mlist">${rows.map(v=>`<div class="mrow"><span class="t">${esc(v.prenom)}</span><span class="e num">${eur(v.montant)}</span><span class="s">${fmtS(v.date)} · ${esc(v.offre||'')} · ${esc(v.mode)}</span><span class="p quick">${v.facture?'<span class="tag up">Facture envoyée</span>':`<button class="btn sm" data-fact="${v.id}">Facture envoyée</button>`}<button class="btn sm" data-delvente="${v.id}" aria-label="Supprimer ce paiement" title="Supprimer">✕</button></span></div>`).join('')||'<p class="empty">Aucun paiement noté.</p>'}</div></section>`;
 }
-// Agenda : semaine avec les heures (comme Google Agenda, clic dans un trou = ajouter) ou mois ; téléphone = un jour à la fois
+// Agenda (qg-v55) : catégories en couleur, ligne « Journée » (plusieurs choses, plusieurs jours), répétition,
+// cliquer-tirer pour créer, glisser pour déplacer, tirer le bas pour allonger, copier-coller, dupliquer, copier la semaine ; téléphone = un jour à la fois
 let agMode='semaine',mo=0;try{agMode=localStorage.getItem('qg_agmode')||'semaine'}catch(_){}
-const H0=7,H1=23,HPX=44;
+const H0=7,H1=23,HPX=52;
 const mins=h=>{const [a,b]=String(h||'0:0').split(':').map(Number);return a*60+(b||0)};
+const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const PAL=['#f05252','#f0803c','#f5b83d','#7fb842','#2fb58a','#38b6d8','#4a7ff0','#9a7cf0','#e86aa0','#9a9a94'];
+const CAT0=[{id:'meet',n:'Appels R1 / R2',c:'#4a7ff0'},{id:'seance',n:'Séance',c:'#7fb842'},{id:'prospection',n:'Prospection',c:'#f0803c'},{id:'contenu',n:'Contenu',c:'#e86aa0'},{id:'cours',n:'Cours co',c:'#9a7cf0'},{id:'task',n:'Tâche',c:'#f5b83d'},{id:'perso',n:'Perso',c:'#9a9a94'},{id:'anniv',n:'Anniversaires',c:'#f05252'}];
+const GCAT={id:'gg',n:'Google Agenda',c:'#5a5a66'};
+const CATS=()=>Array.isArray(S.reg.ag_cats)&&S.reg.ag_cats.length?S.reg.ag_cats:CAT0;
+const catOf=e=>{const L=CATS();if(e.g)return e.cal?(L.find(c=>c.id==='meet')||GCAT):GCAT;const k=e.k==='task'&&e.kind==='prosp'?'prospection':e.k==='task'&&e.kind==='reel'?'contenu':e.k;return L.find(c=>c.id===k)||L.find(c=>c.id==='task')||L[0]||GCAT};
+let agOff=new Set();try{agOff=new Set(JSON.parse(localStorage.getItem('qg_agoff')||'[]'))}catch(_){}
+const vis=e=>!agOff.has(catOf(e).id);
+// catégorie par défaut : la dernière utilisée pour un créneau à l'heure (jamais « Anniversaires »), « Perso » pour une journée entière
+const agLast=jour=>{const ok=k=>k&&k!=='anniv'&&CATS().some(c=>c.id===k);if(jour&&ok('perso'))return 'perso';try{const k=localStorage.getItem('qg_aglast');if(ok(k))return k}catch(_){}return ok('seance')?'seance':CATS()[0].id};
+// la catégorie se devine au titre (tant que tu n'en as pas choisi une toi-même)
+const devine=t=>{t=norm(t);const k=/prospect|\bdms?\b/.test(t)?'prospection':/seance|entrainement|training|muscu/.test(t)?'seance':/\br[12]\b|appel|call|visio|\bmeet\b/.test(t)?'meet':/reel|video|script|tournage|montage|ytb|youtube|story/.test(t)?'contenu':/\bcours\b/.test(t)?'cours':/anniv/.test(t)?'anniv':'';return CATS().some(c=>c.id===k)?k:''};
+// réservation Calendly encore libre : « Keran and Richard_lgcy » devient « R1 · Keran » (affichage seulement)
+const titre=e=>e.g&&e.cal?'R1 · '+calNom(e):e.t;
+const JN=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+const jourNom=x=>JN[new Date(x+'T12:00:00').getDay()];
+const REPS=x=>[{v:'',t:'Ne se répète pas'},{v:'jour',t:'Tous les jours'},{v:'lunven',t:'Du lundi au vendredi'},{v:'semaine',t:`Chaque semaine (le ${jourNom(x)})`},{v:'an',t:`Chaque année (le ${fmtS(x)})`}];
+const repT=e=>({jour:'tous les jours',lunven:'du lundi au vendredi',semaine:'chaque '+jourNom(e.d),an:'chaque année'})[e.rep]||'';
+const onDay=(e,x)=>{if(e.rep){if(x<e.d||(e.rf&&x>e.rf)||(e.sauf||[]).includes(x))return false;const w=new Date(x+'T12:00:00').getDay();return e.rep==='jour'||(e.rep==='lunven'&&w>0&&w<6)||(e.rep==='semaine'&&w===new Date(e.d+'T12:00:00').getDay())||(e.rep==='an'&&x.slice(5)===e.d.slice(5))}return e.h?e.d===x:(x>=e.d&&x<=(e.df||e.d))};
+const qgDay=x=>S.agenda.filter(e=>onDay(e,x)).map(e=>e.d===x?e:{...e,d:x,_o:e.d});
+const dur=m=>{const h=Math.floor(m/60),r=Math.round(m%60);return h?h+' h'+(r?' '+String(r).padStart(2,'0'):''):r+' min'};
+const ICR='<svg class="rp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="se répète"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h16"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
+const XP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 // qg-v54 : les colonnes ne se partagent qu'entre événements qui se chevauchent (un événement seul garde toute la largeur)
 function placer(evs){let L=[],grp=[],fin=-1;const clore=()=>{const n=Math.max(1,L.length);grp.forEach(e=>e._n=n);L=[];grp=[]};
   evs.forEach(e=>{const s=mins(e.h),f=Math.max(s+20,e.e&&mins(e.e)>s?mins(e.e):s+30);if(grp.length&&s>=fin){clore();fin=-1}let k=L.findIndex(x=>x<=s);if(k<0){k=L.length;L.push(f)}else L[k]=f;e._s=s;e._f=f;e._k=k;grp.push(e);fin=Math.max(fin,f)});clore();return evs}
+const evAttrs=e=>e.g?`href="${esc(e.url||'#')}" target="_blank" rel="noopener"`:`data-ev="${e.id}" data-od="${e.d}"`;
+const evTip=e=>[titre(e),e.h?`${e.h} → ${e.e||plus(e.h,30)}`:'Toute la journée'+(e.df&&e.df!==e.d&&!e.rep?` jusqu'au ${fmtJ(e.df)}`:''),e.rep?'Se répète '+repT(e):'',e.s&&!e.g?e.s:'',e.g?'Google Agenda':''].filter(Boolean).join('\n');
+function chipT(e){const top=Math.max(0,(e._s-H0*60)/60*HPX),h=Math.max(20,(Math.min(e._f,H1*60)-Math.max(e._s,H0*60))/60*HPX-2),one=h<40,tag=e.g?'a':'button';
+  return `<${tag} class="evc${e.g&&!e.cal?' gg':''}${one?' one':''}" ${evAttrs(e)} title="${esc(evTip(e))}" style="--c:${catOf(e).c};top:${top}px;height:${h}px;left:calc((100% - 14px) * ${e._k/e._n});width:calc((100% - 14px) / ${e._n} - 4px)">${one?`<span><b>${e.h}</b>${e.rep?ICR:''}${esc(titre(e))}</span>`:`<span class="tt">${e.rep?ICR:''}${esc(titre(e))}</span><small>${e.h} – ${e.e||plus(e.h,30)}${e.s&&!e.g?' · '+esc(e.s):''}</small>`}${e.g?'':'<i class="rz" aria-hidden="true"></i>'}</${tag}>`}
+// ligne « Journée » : un événement sur plusieurs jours = une seule barre
+function journee(days){const sp=[];days.forEach((x,i)=>dayEv(x).filter(e=>!e.h&&vis(e)).forEach(e=>{const key=(e.g?'g':'q')+e.id+(e.rep?'@'+x:'');const o=sp.find(s=>s.key===key&&s.b===i-1);if(o)o.b=i;else sp.push({key,e,a:i,b:i})}));
+  return sp.map(s=>{const e=s.e,tag=e.g?'a':'button',suite=!e.rep&&(e.df||e.d)>days[6],avant=!e.rep&&e._o&&e._o<days[0];return `<${tag} class="evc jr${e.g?' gg':''}" ${evAttrs(e)} title="${esc(evTip(e))}" style="--c:${catOf(e).c};grid-column:${s.a+1} / span ${s.b-s.a+1}"><span>${avant?'← ':''}${e.rep&&e.rep!=='an'?ICR:''}${catOf(e).id==='anniv'?'🎂 ':''}${esc(titre(e))}${suite?' →':''}</span></${tag}>`}).join('')}
 function vAgenda(){
   const mon=monday(wk);
   const days=Array.from({length:7},(_,i)=>{const x=new Date(mon);x.setDate(mon.getDate()+i);return iso(x)});
   const J=['lun','mar','mer','jeu','ven','sam','dim'];
-  const attrs=e=>e.g?`href="${esc(e.url||'#')}" target="_blank" rel="noopener" title="Google Agenda · lecture seule"`:e.k==='meet'&&e.pid?`data-open="${e.pid}"`:`data-ev="${e.id}"`;
-  const chip=(e,st,cl)=>`<${e.g?'a':'button'} class="evc ${e.g?'gg':e.k}${cl?' '+cl:''}" ${attrs(e)} ${st?`style="${st}"`:''}><span>${e.h?e.h+' · ':''}${esc(e.t)}</span>${e.s&&!e.g?`<small>${esc(e.s)}</small>`:''}</${e.g?'a':'button'}>`;
   const nProp=days.reduce((a,x)=>a+propos(x).length,0);
   const sel=days.includes(selDay)?selDay:days[0];
-  const dl=dayEv(sel);
+  const dl=dayEv(sel).filter(vis);
   const moD=new Date(T0.getFullYear(),T0.getMonth()+mo,1);
   const tete=agMode==='mois'?`<button class="btn sm" data-mo="-1" aria-label="Mois précédent">‹</button><span class="num" style="min-width:120px;text-align:center;text-transform:capitalize">${moD.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</span><button class="btn sm" data-mo="1" aria-label="Mois suivant">›</button>${mo?'<button class="btn sm" data-mo="0">Aujourd\'hui</button>':''}`
     :`<button class="btn sm" data-wk="-1" aria-label="Semaine précédente">‹</button><span class="num" style="min-width:120px;text-align:center">${fmtS(days[0])} → ${fmtS(days[6])}</span><button class="btn sm" data-wk="1" aria-label="Semaine suivante">›</button>${wk?'<button class="btn sm" data-wk="0">Aujourd\'hui</button>':''}`;
+  // ton temps de la semaine, par catégorie (les rendez-vous Google perso ne comptent pas)
+  const tps={};if(agMode==='semaine')days.forEach(x=>dayEv(x).filter(e=>e.h&&!(e.g&&!e.cal)).forEach(e=>{const c=catOf(e);tps[c.id]=(tps[c.id]||0)+Math.max(15,mins(e.e||plus(e.h,30))-mins(e.h))}));
+  const tot=Object.values(tps).reduce((a,b)=>a+b,0);
+  const cats=`<div class="agcats">${CATS().map(c=>`<button class="agcat ${agOff.has(c.id)?'off':''}" data-agcat="${c.id}" style="--c:${c.c}" aria-pressed="${!agOff.has(c.id)}" title="${agOff.has(c.id)?'Afficher':'Cacher'} « ${esc(c.n)} »"><i></i>${esc(c.n)}${tps[c.id]?` <b>${dur(tps[c.id])}</b>`:''}</button>`).join('')}<button class="btn sm" data-agcats>Catégories</button></div>${tot?`<div class="agbar" title="Ton temps cette semaine : ${dur(tot)}">${CATS().filter(c=>tps[c.id]).map(c=>`<i style="background:${c.c};flex:${tps[c.id]}"></i>`).join('')}</div>`:''}`;
   // grille de la semaine
   const nowM=new Date().getHours()*60+new Date().getMinutes();
   const grille=`<div class="wg"><div class="wgh"><span></span>${days.map((x,i)=>`<span class="${x===TODAY?'auj':''}">${J[i]} <b>${+x.slice(8)}</b></span>`).join('')}</div>
-    <div class="wga"><span></span>${days.map(x=>`<div>${dayEv(x).filter(e=>!e.h).map(e=>chip(e)).join('')}</div>`).join('')}</div>
+    <div class="wga"><span class="lab">Journée</span><div class="wgad" data-adw="${days[0]}" title="Clique pour ajouter quelque chose sur toute la journée">${journee(days)}</div></div>
     <div class="wgb" style="height:${(H1-H0)*HPX}px"><div class="wgt">${Array.from({length:H1-H0},(_,i)=>`<span style="top:${i*HPX}px">${H0+i} h</span>`).join('')}</div>
-    ${days.map(x=>`<div class="wcol ${x===TODAY?'auj':''}" data-col="${x}">${x===TODAY&&nowM>H0*60&&nowM<H1*60?`<i class="now" style="top:${(nowM-H0*60)/60*HPX}px"></i>`:''}${placer(dayEv(x).filter(e=>e.h)).map(e=>{const top=Math.max(0,(e._s-H0*60)/60*HPX),h=Math.max(20,(Math.min(e._f,H1*60)-Math.max(e._s,H0*60))/60*HPX-2);return chip(e,`top:${top}px;height:${h}px;left:calc((100% - 14px) * ${e._k/e._n});width:calc((100% - 14px) / ${e._n} - 4px)`,h>=34?'haut':'')}).join('')}</div>`).join('')}</div></div>`;
+    ${days.map(x=>`<div class="wcol ${x===TODAY?'auj':''}" data-col="${x}">${x===TODAY&&nowM>H0*60&&nowM<H1*60?`<i class="now" style="top:${(nowM-H0*60)/60*HPX}px"></i>`:''}${placer(dayEv(x).filter(e=>e.h&&vis(e))).map(chipT).join('')}</div>`).join('')}</div></div>`;
   // mois
   const m0=new Date(moD);m0.setDate(1-((moD.getDay()+6)%7));
   const nbS=Math.ceil((((moD.getDay()+6)%7)+new Date(moD.getFullYear(),moD.getMonth()+1,0).getDate())/7);
-  const mois=`<div class="mg"><div class="mgh">${J.map(j=>`<span>${j}</span>`).join('')}</div><div class="mgb">${Array.from({length:nbS*7},(_,i)=>{const x=new Date(m0);x.setDate(m0.getDate()+i);const di=iso(x),ev=dayEv(di);return `<button class="mday ${x.getMonth()!==moD.getMonth()?'out':''} ${di===TODAY?'auj':''}" data-mday="${di}"><b>${x.getDate()}</b>${ev.slice(0,3).map(e=>`<span class="${e.g?'gg':e.k}">${e.h?e.h+' ':''}${esc(e.t)}</span>`).join('')}${ev.length>3?`<small>+${ev.length-3}</small>`:''}</button>`}).join('')}</div></div>`;
+  const mois=`<div class="mg"><div class="mgh">${J.map(j=>`<span>${j}</span>`).join('')}</div><div class="mgb">${Array.from({length:nbS*7},(_,i)=>{const x=new Date(m0);x.setDate(m0.getDate()+i);const di=iso(x),ev=dayEv(di).filter(vis);return `<button class="mday ${x.getMonth()!==moD.getMonth()?'out':''} ${di===TODAY?'auj':''}" data-mday="${di}"><b>${x.getDate()}</b>${ev.slice(0,3).map(e=>`<span class="${e.g?'gg':''}" style="--c:${catOf(e).c}">${e.h?e.h+' ':''}${esc(titre(e))}</span>`).join('')}${ev.length>3?`<small>+${ev.length-3}</small>`:''}</button>`}).join('')}</div></div>`;
+  const nCop=S.agenda.filter(e=>e.d>=days[0]&&e.d<=days[6]&&!e.rep&&!e.auto&&!e.pid).length;
   return `<section class="block"><div class="bh"><h2 class="t">Agenda</h2>${gBadge()}
     <span class="right"><span class="seg2"><button class="${agMode==='semaine'?'on':''}" data-agmode="semaine">Semaine</button><button class="${agMode==='mois'?'on':''}" data-agmode="mois">Mois</button></span>${tete}</span></div>
-    <div class="wkhead"><button class="btn sm primary" data-addev>+ Ajouter</button><button class="btn sm" data-dictee>${ICON.mic} Dicter</button>${agMode==='semaine'&&nProp?`<button class="btn sm" data-accall>Remplir ma semaine · ${nProp} plage${nProp>1?'s':''}</button>`:''}${agMode==='semaine'&&days.some(x=>S.agenda.some(e=>e.d===x&&e.auto))?'<button class="btn sm" data-clrauto>Retirer les plages auto</button>':''}</div>
-    ${agMode==='mois'?mois:`<div class="strip">${days.map((x,i)=>`<button class="${x===sel?'sel':''} ${x===TODAY?'today':''}" data-day="${x}">${J[i]}<b>${+x.slice(8)}</b>${S.agenda.some(e=>e.d===x)?'<i></i>':''}</button>`).join('')}</div>
+    <div class="wkhead"><button class="btn sm primary" data-addev>+ Ajouter</button><button class="btn sm" data-dictee>${ICON.mic} Dicter</button>${AGCLIP&&agMode==='semaine'?`<span class="mob-only quick"><button class="btn sm" data-colljour>Coller « ${esc(AGCLIP.t.length>18?AGCLIP.t.slice(0,17)+'…':AGCLIP.t)} » ${fmtJ(sel)}</button><button class="btn sm" data-clipx aria-label="Oublier le créneau copié">✕</button></span>`:''}${agMode==='semaine'&&nCop?'<button class="btn sm" data-cpsem title="Recopie les créneaux de cette semaine (sauf rendez-vous prospects et créneaux qui se répètent déjà) sur la semaine suivante">Copier sur la semaine suivante</button>':''}${agMode==='semaine'&&nProp?`<button class="btn sm" data-accall>Remplir ma semaine · ${nProp} plage${nProp>1?'s':''}</button>`:''}${agMode==='semaine'&&days.some(x=>S.agenda.some(e=>e.d===x&&e.auto))?'<button class="btn sm" data-clrauto>Retirer les plages auto</button>':''}</div>
+    ${cats}
+    ${agMode==='mois'?mois:`<div class="strip">${days.map((x,i)=>`<button class="${x===sel?'sel':''} ${x===TODAY?'today':''}" data-day="${x}">${J[i]}<b>${+x.slice(8)}</b>${dayEv(x).some(vis)?'<i></i>':''}</button>`).join('')}</div>
     ${grille}
-    <div class="dayview"><div class="agenda">${dl.length?dl.map(e=>`<div class="ev ${e.g?'gg':e.k}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}${e.e?' · jusqu\'à '+e.e:''}</span></span>${e.g?`<a class="btn sm" href="${esc(e.url||'#')}" target="_blank" rel="noopener">Google</a>`:`<span class="quick">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:`<button class="btn sm" data-ev="${e.id}">…</button>`}</span>`}</div>`).join(''):'<p class="empty">Rien ce jour-là.</p>'}</div></div>`}
+    <div class="dayview"><div class="agenda">${dl.length?dl.map(e=>`<div class="ev${e.g&&!e.cal?' gg':''}" style="--c:${catOf(e).c}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${e.rep?ICR:''}${catOf(e).id==='anniv'?'🎂 ':''}${esc(titre(e))}</span><br><span class="s">${[e.h?'jusqu\'à '+(e.e||plus(e.h,30)):'',!e.h&&!e.rep&&e.df&&e.df!==e.d?'jusqu\'au '+fmtJ(e.df):'',e.rep?repT(e):'',e.g?'Google Agenda':e.s].filter(Boolean).map(esc).join(' · ')}</span></span>${e.g?`<a class="btn sm" href="${esc(e.url||'#')}" target="_blank" rel="noopener">Google</a>`:`<span class="quick">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}<button class="btn sm" data-ev="${e.id}" data-od="${e.d}" aria-label="Ouvrir « ${esc(e.t)} »">…</button></span>`}</div>`).join(''):`<p class="empty">Rien ce jour-là.</p>`}</div></div>`}
   </section>`;
 }
+// ---------- bulle de l'agenda : détail d'un créneau, création rapide, « ce jour-là ou toute la série » ----------
+let AGCLIP=null,AGHOV=null,agNoClick=0,AGPOPEV=null,AGB=null,AGSERIE=null,AGCATS=null,AGD=null;
+const srcEv=id=>S.agenda.find(x=>x.id===id);
+function pop(){let p=$('agpop');if(!p){p=document.createElement('div');p.id='agpop';p.className='agpop';p.setAttribute('role','dialog');document.body.appendChild(p)}return p}
+function popOpen(html,r){const p=pop();p.innerHTML=html;p.classList.add('on');const mob=innerWidth<860;p.classList.toggle('mob',mob);
+  if(mob){p.style.left=p.style.top=''}else{const w=p.offsetWidth,h=p.offsetHeight;let x=r?(r.meme?r.left:r.right+10):(innerWidth-w)/2,y=r?r.top:(innerHeight-h)/3;if(r&&!r.meme&&x+w>innerWidth-12)x=Math.max(12,r.left-w-10);x=Math.min(Math.max(12,x),innerWidth-w-12);y=Math.min(Math.max(12,y),innerHeight-h-12);p.style.left=x+'px';p.style.top=y+'px'}
+  const f=p.querySelector('[autofocus]');if(f)setTimeout(()=>f.focus(),0)}
+function popClose(){const p=$('agpop');if(p&&p.classList.contains('on')){p.classList.remove('on');p.innerHTML=''}AGPOPEV=null;AGB=null;document.querySelectorAll('.agghost').forEach(g=>g.remove())}
+function evPop(id,od,el){const s=srcEv(id);if(!s)return;const e={...s,d:od||s.d},c=catOf(e);AGPOPEV={id,od:e.d};
+  popOpen(`<div class="aph"><i style="background:${c.c}"></i><div><b>${esc(titre(e))}</b><small>${fmtL(e.d)} · ${e.h?`${e.h} → ${e.e||plus(e.h,30)}`:'toute la journée'+(s.df&&!s.rep&&s.df!==s.d?` jusqu'au ${fmtL(s.df)}`:'')}</small>${s.rep?`<small>${ICR} se répète ${repT(s)}${s.rf?` jusqu'au ${fmtS(s.rf)}`:''}</small>`:''}<small>${esc(c.n)}${e.s?' · '+esc(e.s):''}</small></div><button class="ic" data-popx aria-label="Fermer">${XP}</button></div>
+  <div class="apb">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}<button class="btn sm" data-evedit="${id}" data-od="${e.d}">Modifier</button><button class="btn sm" data-evdup="${id}" data-od="${e.d}">Dupliquer</button><button class="btn sm" data-evcopy="${id}" title="Puis clique dans l'agenda → « Coller ici » (ou ⌘V)">Copier</button><button class="btn sm" data-evdel="${id}" data-od="${e.d}" style="color:var(--red)">Supprimer</button></div>`,el&&el.getBoundingClientRect())}
+function choixSerie(quoi,one,all,r){AGSERIE={one,all};const pp=$('agpop');if(pp&&pp.classList.contains('on')){const b=pp.getBoundingClientRect();r={left:b.left,top:b.top,right:b.right,meme:1}}popOpen(`<div class="aph"><div><b>${quoi}</b><small>Cet événement se répète.</small></div><button class="ic" data-popx aria-label="Annuler">${XP}</button></div><div class="apb col"><button class="btn sm" data-serie="one">Seulement ce jour-là</button><button class="btn sm" data-serie="all">Toute la série</button><button class="btn sm" data-popx>Annuler</button></div>`,r)}
+function bulle(d,h,e,jour,r,t){const k=agLast(jour);AGB={d,h,e,k,auto:true,r};
+  popOpen(`<form class="qb" id="qbf"><div class="qbh"><b>${fmtL(d)}</b>${jour?'<span class="sub">toute la journée</span>':`<span class="qbt"><input class="inp" type="time" id="qb-h" value="${h}" aria-label="Début"><span>→</span><input class="inp" type="time" id="qb-e" value="${e}" aria-label="Fin"></span>`}<button type="button" class="ic" data-popx aria-label="Fermer">${XP}</button></div>
+  <input class="inp" id="qb-t" placeholder="${jour?'Anniversaire de…, chez Coline…':'Séance, appel, réel…'}" autocomplete="off" value="${esc(t||'')}" autofocus>
+  <div class="qbc" role="group" aria-label="Catégorie">${CATS().map(c=>`<button type="button" class="agcat ${c.id===k?'sel':''}" data-qbk="${c.id}" style="--c:${c.c}"><i></i>${esc(c.n)}</button>`).join('')}</div>
+  <div class="qbo"><label class="chk"><input type="checkbox" id="qb-j" ${jour?'checked':''}><span>Toute la journée</span></label><select class="inp" id="qb-r" aria-label="Répéter">${REPS(d).map(o=>`<option value="${o.v}">${esc(o.t)}</option>`).join('')}</select></div>
+  ${AGCLIP?`<button type="button" class="btn sm qbp" data-qbpaste>Coller « ${esc(AGCLIP.t)} » ici</button>`:''}
+  <div class="qbf"><button type="button" class="btn sm" data-qbmore>Plus d'options</button><button type="submit" class="btn sm primary">Enregistrer</button></div></form>`,r);
+  $('qbf').addEventListener('submit',ev=>{ev.preventDefault();bulleOk()});
+  $('qb-t').addEventListener('input',ev=>{if(!AGB||!AGB.auto)return;const g=devine(ev.target.value);if(g&&g!==AGB.k)qbSel(g)});
+  $('qb-j').addEventListener('change',ev=>{const t=$('qb-t').value,B=AGB;bulle(B.d,B.h||'18:00',B.e||'19:00',ev.target.checked,B.r,t);if(!B.auto){AGB.auto=false;qbSel(B.k)}else{const g=devine(t);if(g)qbSel(g)}})}
+function qbSel(k){if(!AGB)return;AGB.k=k;document.querySelectorAll('[data-qbk]').forEach(b=>b.classList.toggle('sel',b.dataset.qbk===k))}
+async function bulleOk(){const B=AGB;if(!B)return;const t=$('qb-t').value.trim();if(!t){$('qb-t').focus();toast('Écris un titre');return}
+  const jour=$('qb-j').checked,h=jour?'':($('qb-h')||{}).value||B.h,e=jour?'':($('qb-e')||{}).value||B.e;
+  if(!jour&&(!h||!e||e<=h)){toast('La fin doit être après le début');return}
+  const rep=$('qb-r').value||null;try{localStorage.setItem('qg_aglast',B.k)}catch(_){}
+  popClose();await addEvent({d:B.d,h,e,t,k:B.k,rep});selDay=B.d;render();toast(G.on?'Ajouté · aussi dans Google Agenda':'Ajouté')}
+const copier=id=>{const s=srcEv(id);if(!s)return;AGCLIP={t:s.t,s:s.s,k:s.k,h:s.h,dur:s.h?Math.max(15,mins(s.e||plus(s.h,30))-mins(s.h)):0};popClose();render();toast(innerWidth<860?`« ${s.t} » copié · choisis le jour puis « Coller »`:`« ${s.t} » copié · clique dans l'agenda puis « Coller ici » (ou ⌘V)`)};
+async function coller(d,h){const c=AGCLIP;if(!c)return;popClose();const h2=c.h?(h||c.h):'';await addEvent({d,h:h2,e:h2?plus(h2,c.dur):'',t:c.t,s:c.s,k:c.k});selDay=d;render();toast(`« ${c.t} » collé ${fmtJ(d)}${h2?' à '+h2:''}`)}
+async function serieSauf(s,od){s.sauf=[...new Set([...(s.sauf||[]),od])];await upd('agenda',s.id,{sauf:s.sauf});if(s.gcal&&await gTok(true))await gPush(s)}
+async function majEv(s,v){await upd('agenda',s.id,{date:v.d,debut:v.h||null,fin:v.e||null});Object.assign(s,v);if(s.gcal&&await gTok(true))await gPush(s);render()}
+async function supprimer(s){popClose();const gx=s.gcal?await gDel(s.gcal):'';await del('agenda',s.id);S.agenda=S.agenda.filter(x=>x.id!==s.id);closeSheet();render();toast(gx==='ext'?'Retiré du QG · il reste dans ton Google Agenda':s.rep?'Série supprimée':'Supprimé')}
+async function deplacer(s,od,nd,h,e,r){
+  if(s.rep){const delta=Math.round((new Date(nd+'T12:00:00')-new Date(od+'T12:00:00'))/DAY);
+    choixSerie('Déplacer',async()=>{await serieSauf(s,od);await addEvent({d:nd,h,e,t:s.t,s:s.s,k:s.k});render();toast(`Déplacé ${fmtJ(nd)} seulement`)},async()=>{const x=new Date(s.d+'T12:00:00');x.setDate(x.getDate()+delta);await majEv(s,{d:iso(x),h,e});toast('Toute la série déplacée')},r);return}
+  await majEv(s,{d:nd,h,e});toast(`${s.t} : ${fmtJ(nd)} · ${h} → ${e}`)}
+async function copierSemaine(){const a=iso(monday(wk)),b=iso(new Date(monday(wk).getTime()+6*DAY));const L=S.agenda.filter(e=>e.d>=a&&e.d<=b&&!e.rep&&!e.auto&&!e.pid);let n=0;
+  const sept=x=>{const z=new Date(x+'T12:00:00');z.setDate(z.getDate()+7);return iso(z)};
+  for(const e of L){const nd=sept(e.d);if(S.agenda.some(y=>y.d===nd&&y.t===e.t&&(y.h||'')===(e.h||'')))continue;await addEvent({d:nd,h:e.h,e:e.e,t:e.t,s:e.s,k:e.k,df:e.df?sept(e.df):null});n++}
+  wk++;render();toast(n?`${n} créneau${n>1?'x':''} copié${n>1?'s':''} sur la semaine du ${fmtS(iso(monday(wk)))}`:'Déjà tout recopié sur la semaine suivante')}
+// catégories : nom + couleur, enregistrées dans les réglages (ag_cats)
+function catsSheet(){const L=AGCATS;showSheet(`<div class="sh"><div class="avb">●</div><div><h3>Catégories de l'agenda</h3><span class="sub" style="color:var(--muted);font-size:12px">chaque créneau prend la couleur de sa catégorie</span></div>${X}</div>
+  <div class="sb"><div class="catl">${L.map((c,i)=>`<div class="catr"><i style="background:${c.c}"></i><input class="inp" data-catn="${i}" value="${esc(c.n)}" aria-label="Nom de la catégorie"><span class="pal">${PAL.map(p=>`<button type="button" class="${p===c.c?'on':''}" data-catc="${i}|${p}" style="background:${p}" aria-label="Couleur ${p}"></button>`).join('')}</span>${c.id==='meet'?'<span class="sub" title="crée un lien Meet et se relie aux fiches prospects">lien Meet</span>':`<button class="ic" data-catdel="${i}" aria-label="Supprimer « ${esc(c.n)} »">${XP}</button>`}</div>`).join('')}</div>
+  <button class="btn sm" data-catadd style="margin-top:12px">+ Nouvelle catégorie</button></div>
+  <div class="sf"><button class="btn primary" data-catok>Enregistrer</button></div>`)}
+const catsLire=()=>document.querySelectorAll('[data-catn]').forEach(x=>{const c=AGCATS[+x.dataset.catn];if(c)c.n=x.value.trim()||c.n});
+// formulaire complet (bouton « + Ajouter », « Plus d'options », « Modifier », « Dupliquer »)
+function evFields(v,one){return [
+  {k:'t',l:'Titre',req:true,ph:'Séance Karim, appel, anniversaire…',v:v.t||''},
+  {k:'k',l:'Catégorie',type:'select',opts:CATS().map(c=>({v:c.id,t:c.n})),v:v.k||agLast(v.jour)},
+  {k:'d',l:v.rep&&!one?'À partir du':'Date',type:'date',v:v.d},
+  {k:'jour',l:'Toute la journée',type:'check',v:!!v.jour,ph:'dans la ligne « Journée » en haut, tu peux caler d\'autres choses en même temps'},
+  {k:'df',l:'Jusqu\'au (si ça dure plusieurs jours)',type:'date',v:v.df||''},
+  {k:'h',l:'Début',type:'time',v:v.h||'18:00'},
+  {k:'e',l:'Fin',type:'time',v:v.e||plus(v.h||'18:00',60)},
+  ...(one?[]:[{k:'r',l:'Répéter',type:'select',opts:REPS(v.d),v:v.rep||''},{k:'rf',l:'Jusqu\'à quand (facultatif)',type:'date',v:v.rf||''}]),
+  {k:'s',l:'Détail',ph:'facultatif',v:v.s||''}]}
+const evVal=g=>{const jour=!!g.jour;return {t:g.t,k:g.k,d:g.d,h:jour?'':g.h,e:jour?'':(g.e&&g.e>g.h?g.e:plus(g.h,60)),df:jour&&g.df&&g.df>g.d?g.df:null,rep:g.r||null,rf:g.r&&g.rf?g.rf:null,s:g.s}};
+const agPatch=(x,old)=>{const p={titre:x.t,date:x.d,debut:x.h||null,fin:x.e||null,sous_titre:x.s||null,type:x.k};if(x.df||(old&&old.df))p.date_fin=x.df||null;if(x.rep||(old&&old.rep)){p.repete=x.rep||null;p.repete_fin=x.rf||null}return p};
+function agFormSync(){const j=$('g-jour'),r=$('g-r');const sh=(id,on)=>{const x=$(id);if(x)x.closest('.field').style.display=on?'':'none'};
+  if(j){sh('g-df',j.checked);['g-h','g-e'].forEach(i=>{const x=$(i);if(x){x.disabled=j.checked;x.closest('.field').classList.toggle('off',j.checked)}})}
+  if(r){sh('g-rf',!!r.value);const dd=($('g-d')||{}).value;if(dd){const R=REPS(dd);[...r.options].forEach((o,i)=>{if(R[i])o.text=R[i].t})}}}
+document.addEventListener('change',e=>{const id=e.target.id;if(id==='g-jour'||id==='g-r'||id==='g-d')agFormSync();if(id==='g-k')e.target.dataset.touched='1';
+  if(id==='g-jour'){const k=$('g-k');if(k&&!k.dataset.touched)k.value=devine(($('g-t')||{}).value)||agLast(e.target.checked)}});
+document.addEventListener('input',e=>{if(e.target.id!=='g-t')return;const k=$('g-k');if(!k||k.dataset.touched)return;const g=devine(e.target.value);if(g)k.value=g});
+// souris (ordinateur) : cliquer-tirer dans un trou = nouveau créneau de la bonne durée ; glisser un créneau = le déplacer ; tirer son bas = l'allonger
+const colAt=(x,y)=>document.elementsFromPoint(x,y).find(el=>el.classList&&el.classList.contains('wcol'));
+const minAt=(col,y)=>H0*60+(y-col.getBoundingClientRect().top)/HPX*60;
+document.addEventListener('pointerdown',e=>{
+  const p=$('agpop'),vide=e.target.classList&&(e.target.classList.contains('wcol')||e.target.classList.contains('wgad'));
+  if(p&&p.classList.contains('on')&&!(e.target.closest&&e.target.closest('#agpop'))){popClose();if(vide){agNoClick=Date.now();return}}
+  if(e.button!==0||e.pointerType==='touch'||route!=='agenda')return;
+  const chip=e.target.closest&&e.target.closest('.wcol button.evc'),col=vide&&e.target.classList.contains('wcol')?e.target:null;
+  if(chip){const s=srcEv(chip.dataset.ev);if(!s||!s.h)return;AGD={mode:e.target.classList.contains('rz')?'rz':'mv',el:chip,s,od:chip.dataset.od,x0:e.clientX,y0:e.clientY,m0:mins(s.h),m1:Math.max(mins(s.h)+15,mins(s.e||plus(s.h,30)))}}
+  else if(col){AGD={mode:'new',col,x0:e.clientX,y0:e.clientY,m0:minAt(col,e.clientY)};e.preventDefault()}
+},true);
+document.addEventListener('pointermove',e=>{
+  if(!AGD){if(route==='agenda'&&e.pointerType!=='touch'){const c=e.target.closest&&e.target.closest('.wcol');if(c)AGHOV={d:c.dataset.col,m:minAt(c,e.clientY)}}return}
+  const dx=e.clientX-AGD.x0,dy=e.clientY-AGD.y0;
+  if(!AGD.on){if(Math.abs(dx)<5&&Math.abs(dy)<5)return;AGD.on=true;document.body.classList.add('agdrag')}
+  if(AGD.mode==='new'){const m=minAt(AGD.col,e.clientY),a=Math.max(H0*60,Math.floor(Math.min(AGD.m0,m)/15)*15),b=Math.min(H1*60,Math.max(a+15,Math.ceil(Math.max(AGD.m0,m)/15)*15));AGD.a=a;AGD.b=b;
+    let g=AGD.col.querySelector('.agghost');if(!g){g=document.createElement('div');g.className='agghost';AGD.col.appendChild(g)}g.style.top=(a-H0*60)/60*HPX+'px';g.style.height=Math.max(12,(b-a)/60*HPX-2)+'px';g.textContent=hhmm(a)+' – '+hhmm(b);return}
+  const dm=Math.round(dy/HPX*60/15)*15,el=AGD.el;el.classList.add('drag');
+  if(AGD.mode==='rz'){const b=Math.min(H1*60,Math.max(AGD.m0+15,AGD.m1+dm));AGD.a=AGD.m0;AGD.b=b;AGD.nd=AGD.od;el.style.height=Math.max(18,(b-AGD.m0)/60*HPX-2)+'px';el.dataset.lab=hhmm(AGD.m0)+' – '+hhmm(b);return}
+  const len=AGD.m1-AGD.m0,a=Math.min(H1*60-len,Math.max(H0*60,AGD.m0+dm)),c=colAt(e.clientX,e.clientY)||AGD.cur||el.parentElement;
+  if(c!==el.parentElement){c.appendChild(el);el.style.left='0';el.style.width='calc(100% - 18px)'}
+  AGD.cur=c;AGD.a=a;AGD.b=a+len;AGD.nd=c.dataset.col;el.style.top=(a-H0*60)/60*HPX+'px';el.dataset.lab=fmtJ(AGD.nd)+' · '+hhmm(a)+' – '+hhmm(a+len);
+});
+document.addEventListener('pointerup',async e=>{
+  const D=AGD;AGD=null;if(!D)return;document.body.classList.remove('agdrag');
+  if(!D.on){if(D.mode==='new'){agNoClick=Date.now();const m=Math.max(H0*60,Math.floor(D.m0/30)*30);bulle(D.col.dataset.col,hhmm(m),hhmm(Math.min(m+60,H1*60)),false,{left:e.clientX,right:e.clientX,top:e.clientY-20})}return}
+  agNoClick=Date.now();
+  if(D.mode==='new'){const g=D.col.querySelector('.agghost');bulle(D.col.dataset.col,hhmm(D.a),hhmm(D.b),false,g?g.getBoundingClientRect():null);if(g&&!g.isConnected)D.col.appendChild(g);return}
+  if(!D.nd||(D.nd===D.od&&D.a===D.m0&&D.b===D.m1)){render();return}
+  try{await deplacer(D.s,D.od,D.nd,hhmm(D.a),hhmm(D.b),D.el.getBoundingClientRect())}catch(err){console.error(err);render();toast('Pas réussi à déplacer, réessaie')}
+});
+// ⌘C / ⌘V (Ctrl sur Windows) : copier le créneau ouvert, le coller là où est la souris
+document.addEventListener('keydown',e=>{if(route!=='agenda'||!(e.metaKey||e.ctrlKey)||e.altKey)return;const tg=e.target;if(tg&&(/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)||tg.isContentEditable))return;
+  const k=e.key.toLowerCase();if(k==='c'&&AGPOPEV){e.preventDefault();copier(AGPOPEV.id)}
+  else if(k==='v'&&AGCLIP){e.preventDefault();if(AGHOV&&innerWidth>=860)coller(AGHOV.d,hhmm(Math.max(H0*60,Math.floor(AGHOV.m/15)*15)));else coller(selDay||TODAY,'')}});
 // Sauvegardes (qg-v49) : copie complète de la base chaque nuit (fonction faire_sauvegarde, tâche qg-sauvegarde), 14 gardées
 let SAUV=null;
 async function sauvLoad(){const r=await T('sauvegardes').select('id,created_at,taille').order('created_at',{ascending:false});SAUV=r.error?{err:true,l:[]}:{l:r.data||[]};if(route==='reglages')render()}
@@ -959,7 +1097,7 @@ function formSheet(title,fields,submitLabel,onSubmit,extraTop){
   const first=sheet.querySelector('input,select,textarea');first&&first.focus();
 }
 // « Toute la journée » coché : début et fin grisés
-document.addEventListener('change',e=>{if(e.target.id!=='g-jour')return;['g-h','g-e'].forEach(i=>{const x=$(i);if(x){x.disabled=e.target.checked;x.closest('.field').classList.toggle('off',e.target.checked)}})});
+
 function openAdd(pre){
   formSheet('Nouveau prospect',[
     {k:'prenom',l:'Prénom et nom',req:true,ph:'Samy Khelifi',v:pre?.prenom||''},
@@ -1161,10 +1299,12 @@ function fenetre(mode,off){
 }
 // ce qui s'est passé, daté : chaque passage d'étape (d'après l'historique), une fois par jour et par prospect
 const EVL={'Premier message':'nouveau','A répondu':'nouveau','Lead magnet envoyé':'contacte','R1 proposé':'r1p','R1 calé':'r1','R1 · découverte':'r1','R1 fait':'r1f','R2 proposé':'r2p','R2 calé':'r2c','R2 · offre':'r2c','R2 fait':'r2','Signé':'gagne','À recontacter':'suivi','Follow-up':'suivi','Perdu':'perdu'};
+const RANGG={...RANG,gagne:FLUX.length},recul=(de,vers)=>de in RANGG&&vers in RANGG&&RANGG[vers]<RANGG[de];
 function evts(p){
   const E=new Set(),add=(k,x)=>{if(x)E.add(k+'|'+x)};
   add('nouveau',(p.created_at||'').slice(0,10));if(p.lm_envoye)add('contacte',p.lm_envoye);
-  for(const h of S.eh||[])if(h.prospect_id===p.id&&h.vers!=='nouveau')add(h.vers,h.jour);
+  // qg-v55 : un retour en arrière (correction, ex. « R2 calé » → « R2 proposé ») n'est pas un événement de la période
+  for(const h of S.eh||[])if(h.prospect_id===p.id&&h.vers!=='nouveau'&&!recul(h.de,h.vers))add(h.vers,h.jour);
   for(const n of notesOf(p)){const t=n.t;
     if(/^R1 : pas venu/.test(t)){add('lapin1',n.d);continue}if(/^R2 : pas venu/.test(t)){add('lapin2',n.d);continue}
     if(/^Retour de|on reprend le contact/.test(t))continue;
@@ -1315,15 +1455,19 @@ function previewDictee(v){
   btn.textContent=dict.length>1?`Ajouter les ${dict.length} à l'agenda`:"Ajouter à l'agenda";
   box.innerHTML=`<h4>Ce que j'ai compris</h4><div class="lines">${dict.map(x=>`<div class="line"><span class="l"><b>${esc(x.t)}</b><small>${new Date(x.date+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}${x.h?' · '+x.h+(x.e?' → '+x.e:''):' · toute la journée'}</small></span><span class="r"><span class="tag neutral">${KN[x.k]}</span></span></div>`).join('')}</div>`;
 }
-async function addEvent(e){const pre=!!e.gcal,tok=G.on&&!e.auto&&!pre?await gTok(true):null;const r=await ins('agenda',{date:e.d,debut:e.h||null,fin:e.e||null,titre:e.t,sous_titre:e.s||null,type:e.k||'task',kind:e.kind||null,auto:!!e.auto,prospect_id:e.pid||null,gcal_id:e.gcal||null,meet_url:e.meet||null});S.agenda.push({id:r.id,d:r.date,h:hm(r.debut),e:hm(r.fin),t:r.titre,s:r.sous_titre||'',k:r.type,kind:r.kind,auto:r.auto,pid:r.prospect_id,gcal:e.gcal||null,meet:e.meet||null});
+async function addEvent(e){const pre=!!e.gcal,tok=G.on&&!e.auto&&!pre?await gTok(true):null;const row={date:e.d,debut:e.h||null,fin:e.e||null,titre:e.t,sous_titre:e.s||null,type:e.k||'task',kind:e.kind||null,auto:!!e.auto,prospect_id:e.pid||null,gcal_id:e.gcal||null,meet_url:e.meet||null};if(e.df)row.date_fin=e.df;if(e.rep){row.repete=e.rep;if(e.rf)row.repete_fin=e.rf}const r=await ins('agenda',row);S.agenda.push(agMap({...r,gcal_id:e.gcal||null,meet_url:e.meet||null}));
   if(tok){const loc=S.agenda[S.agenda.length-1];const ge=await gPush(loc);if(ge&&ge.id){loc.gcal=ge.id;loc.meet=ge.hangoutLink||null;await upd('agenda',r.id,{gcal_id:ge.id,meet_url:loc.meet})}}
   else if(G.on&&!e.auto&&!pre)toast('Google Agenda à reconnecter (Agenda → Reconnecter)');
   return r}
-function openEvent(id){
-  const e=S.agenda.find(x=>x.id===id);if(!e)return;
-  formSheet('Événement',[{k:'t',l:'Titre',req:true,v:e.t},{k:'d',l:'Date',type:'date',v:e.d},{k:'jour',l:'Toute la journée',type:'check',v:!e.h,ph:'en haut du jour, tu peux caler d\'autres choses en même temps'},{k:'h',l:'Début',type:'time',v:e.h||'18:00'},{k:'e',l:'Fin',type:'time',v:e.e},{k:'s',l:'Détail',v:e.s},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:e.k}],'Enregistrer',
-    async g=>{if(g.jour){g.h='';g.e=''}await upd('agenda',e.id,{titre:g.t,date:g.d,debut:g.h||null,fin:g.e||null,sous_titre:g.s||null,type:g.k});Object.assign(e,{t:g.t,d:g.d,h:g.h,e:g.e,s:g.s,k:g.k});if(e.gcal&&await gTok(true))await gPush(e);closeSheet();render();toast('Enregistré')},
-    `<button class="btn sm" data-delev="${e.id}" style="margin-top:6px">Supprimer</button>`);
+function openEvent(id,od,mode){
+  const s0=S.agenda.find(x=>x.id===id);if(!s0)return;popClose();const one=mode==='one';
+  formSheet(one?`Modifier le ${fmtL(od)} seulement`:'Événement',evFields({...s0,d:one?od:s0.d,jour:!s0.h,rep:one?null:s0.rep},one),'Enregistrer',
+    async g=>{const x=evVal(g);if(!x.t)return;
+      if(one){await serieSauf(s0,od);await addEvent({...x,rep:null,rf:null,pid:s0.pid});closeSheet();render();toast('Enregistré pour ce jour-là');return}
+      if(s0.rep&&!x.rep)s0._unrep=true;
+      await upd('agenda',s0.id,agPatch(x,s0));Object.assign(s0,x);if(s0.gcal&&await gTok(true))await gPush(s0);closeSheet();render();toast('Enregistré')},
+    one?'':`<button class="btn sm" data-delev="${s0.id}" style="margin-top:6px">Supprimer${s0.rep?' toute la série':''}</button>`);
+  agFormSync();const k=$('g-k');if(k)k.dataset.touched='1';
 }
 
 // ---------- Assistant de réponse (IA) : capture d'une conversation IG/WhatsApp → 2-3 messages à renvoyer ----------
@@ -1531,12 +1675,16 @@ async function gApi(path,opt={}){
 function gBody(e){
   const b={summary:e.t,description:(e.s||'')+'\nLEGACY QG'};
   if(e.h){const fin=e.e&&e.e>e.h?e.e:plus(e.h,30);b.start={dateTime:`${e.d}T${e.h}:00`,timeZone:'Europe/Paris'};b.end={dateTime:`${e.d}T${fin}:00`,timeZone:'Europe/Paris'}}
-  else{const n=new Date(e.d+'T12:00:00');n.setDate(n.getDate()+1);b.start={date:e.d};b.end={date:iso(n)};b.transparency='transparent'}
+  else{const n=new Date((e.df&&!e.rep&&e.df>e.d?e.df:e.d)+'T12:00:00');n.setDate(n.getDate()+1);b.start={date:e.d};b.end={date:iso(n)};b.transparency='transparent'}
+  if(e.rep)b.recurrence=gRec(e);
   return b;
 }
+// répétition → règle Google (RRULE) + jours retirés de la série (EXDATE)
+const gRec=e=>{const R={jour:'FREQ=DAILY',lunven:'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',semaine:'FREQ=WEEKLY',an:'FREQ=YEARLY'}[e.rep];if(!R)return [];const u=e.rf?e.rf.replace(/-/g,'')+(e.h?'T225959Z':''):'';const L=['RRULE:'+R+(u?';UNTIL='+u:'')];const sf=(e.sauf||[]).filter(Boolean);
+  if(sf.length)L.push(e.h?'EXDATE;TZID=Europe/Paris:'+sf.map(x=>x.replace(/-/g,'')+'T'+e.h.replace(':','')+'00').join(','):'EXDATE;VALUE=DATE:'+sf.map(x=>x.replace(/-/g,'')).join(','));return L};
 async function gPush(e){
   try{
-    if(e.gcal){const cur=await gApi('/'+encodeURIComponent(e.gcal)),ext=!cur||!/LEGACY QG/.test(cur.description||''),b=gBody(e);const r=await gApi('/'+encodeURIComponent(e.gcal),{method:'PATCH',body:JSON.stringify(ext?{start:b.start,end:b.end}:b)});G.cache={};return r}
+    if(e.gcal){const cur=await gApi('/'+encodeURIComponent(e.gcal)),ext=!cur||!/LEGACY QG/.test(cur.description||''),b=gBody(e);if(e._unrep){b.recurrence=[];delete e._unrep}const r=await gApi('/'+encodeURIComponent(e.gcal),{method:'PATCH',body:JSON.stringify(ext?{start:b.start,end:b.end}:b)});G.cache={};return r}
     const b=gBody(e);if(e.k==='meet')b.conferenceData={createRequest:{requestId:'qg-'+e.id,conferenceSolutionKey:{type:'hangoutsMeet'}}};
     const r=await gApi('?conferenceDataVersion=1',{method:'POST',body:JSON.stringify(b)});G.cache={};return r;
   }catch(err){console.error(err);return null}
@@ -1548,7 +1696,7 @@ function gLoad(mon){
   return G.busy[k]=gApi(`?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(new Date(k+'T00:00:00').toISOString())}&timeMax=${encodeURIComponent(new Date(iso(end)+'T00:00:00').toISOString())}`).then(r=>{
     delete G.busy[k];if(!r||!r.items)return null;
     G.cache[k]=r.items.filter(x=>x.status!=='cancelled').map(x=>{const s=x.start||{},f=x.end||{};const ds=s.dateTime?new Date(s.dateTime):null,df=f.dateTime?new Date(f.dateTime):null;
-      return {id:x.id,g:true,k:'gg',d:ds?iso(ds):s.date,h:ds?ds.toTimeString().slice(0,5):'',e:df?df.toTimeString().slice(0,5):'',t:x.summary||'(sans titre)',s:'Google Agenda',url:x.htmlLink,meet:x.hangoutLink||null,ext:!/LEGACY QG/.test(x.description||''),cal:/calendly/i.test(x.description||''),who:(x.attendees||[]).filter(a=>!a.self).map(a=>(a.displayName||'')+' '+(a.email||'')).join(' ')}});
+      return {id:x.id,g:true,k:'gg',rid:x.recurringEventId||null,df:!ds&&f.date?iso(new Date(new Date(f.date+'T12:00:00').getTime()-DAY)):null,d:ds?iso(ds):s.date,h:ds?ds.toTimeString().slice(0,5):'',e:df?df.toTimeString().slice(0,5):'',t:x.summary||'(sans titre)',s:'Google Agenda',url:x.htmlLink,meet:x.hangoutLink||null,ext:!/LEGACY QG/.test(x.description||''),cal:/calendly/i.test(x.description||''),who:(x.attendees||[]).filter(a=>!a.self).map(a=>(a.displayName||'')+' '+(a.email||'')).join(' ')}});
     render();calAuto();return G.cache[k];
   }).catch(()=>{delete G.busy[k];return null});
 }
@@ -1622,14 +1770,17 @@ async function calRelier(ge,p,auto,viv){
   await addNote(p,`${R} calé ${fmtJ(ge.d)} à ${ge.h} (réservé par Calendly).`);
   render();toast(`${calNom(ge)} a réservé sur Calendly : ${R} de ${p.prenom} déplacé au ${fmtJ(ge.d)} ${ge.h}`);
 }
-const ggDay=dIso=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean));return Object.values(G.cache).flat().filter(x=>x.d===dIso&&!mine.has(x.id))};
+const ggDay=dIso=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean)),vu=new Set();return Object.values(G.cache).flat().filter(x=>x&&(x.h?x.d===dIso:dIso>=x.d&&dIso<=(x.df||x.d))&&!mine.has(x.id)&&!(x.rid&&mine.has(x.rid))&&!vu.has(x.id)&&vu.add(x.id)).map(x=>x.h||x.d===dIso?x:{...x,d:dIso,_o:x.d})};
 const gBadge=()=>!G.cid?'':!G.on?'<button class="btn sm" data-gconnect>Connecter Google Agenda</button>':gValid()?'<span class="badge plain">Google Agenda relié</span>':'<button class="btn sm" data-gconnect>Reconnecter Google</button>';
 
 // ---------- événements ----------
 document.addEventListener('click',async e=>{
   const nf=e.target.closest('[data-f]');if(nf){filtre=nf.dataset.f}
+  if(Date.now()-agNoClick<300&&e.target.closest&&e.target.closest('.wg'))return;   // fin d'un glisser ou bulle refermée : pas de 2e action
   const col=e.target.classList&&e.target.classList.contains('wcol')?e.target:null;
-  if(col){const y=e.offsetY,m=Math.round((H0*60+y/HPX*60)/30)*30;const h=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');openAddEv(col.dataset.col,h);return}
+  if(col){const m=Math.max(H0*60,Math.floor((H0*60+e.offsetY/HPX*60)/30)*30);bulle(col.dataset.col,hhmm(m),hhmm(Math.min(m+60,H1*60)),false,{left:e.clientX,right:e.clientX,top:e.clientY-20});return}
+  const adw=e.target.classList&&e.target.classList.contains('wgad')?e.target:null;
+  if(adw){const r=adw.getBoundingClientRect(),i=Math.min(6,Math.max(0,Math.floor((e.clientX-r.left)/r.width*7))),x=new Date(adw.dataset.adw+'T12:00:00');x.setDate(x.getDate()+i);bulle(iso(x),'18:00','19:00',true,{left:e.clientX,right:e.clientX,top:e.clientY});return}
   const t=e.target.closest('button,[data-open]');if(!t)return;
   try{
   if(t.dataset.open){openSheet(t.dataset.open);return}
@@ -1741,7 +1892,25 @@ document.addEventListener('click',async e=>{
   if(t.dataset.agmode){agMode=t.dataset.agmode;try{localStorage.setItem('qg_agmode',agMode)}catch(_){}if(agMode==='mois')mo=Math.round((new Date(monday(wk).getTime()+3*DAY).getFullYear()-T0.getFullYear())*12+new Date(monday(wk).getTime()+3*DAY).getMonth()-T0.getMonth());render();return}
   if(t.dataset.mo!==undefined){mo=t.dataset.mo==='0'?0:mo+(+t.dataset.mo);render();return}
   if(t.dataset.mday){selDay=t.dataset.mday;wk=Math.floor((new Date(selDay+'T12:00:00')-monday(0))/(7*DAY));agMode='semaine';try{localStorage.setItem('qg_agmode',agMode)}catch(_){}render();return}
-  if(t.dataset.ev){openEvent(t.dataset.ev);return}
+  if(t.dataset.ev){evPop(t.dataset.ev,t.dataset.od,t);return}
+  if(t.hasAttribute('data-popx')){popClose();render();return}
+  if(t.dataset.serie){const f=AGSERIE&&AGSERIE[t.dataset.serie];AGSERIE=null;popClose();if(f)await f();return}
+  if(t.dataset.evedit){const s0=srcEv(t.dataset.evedit),od=t.dataset.od;if(!s0)return;if(s0.rep){choixSerie('Modifier',()=>openEvent(s0.id,od,'one'),()=>openEvent(s0.id),t.closest('#agpop').getBoundingClientRect());return}openEvent(s0.id);return}
+  if(t.dataset.evdup){const s0=srcEv(t.dataset.evdup);if(!s0)return;popClose();openAddEv(t.dataset.od||s0.d,s0.h,{dup:true,t:s0.t,k:s0.k,s:s0.s,e:s0.e,jour:!s0.h,df:s0.df&&!s0.rep?s0.df:''});return}
+  if(t.dataset.evcopy){copier(t.dataset.evcopy);return}
+  if(t.dataset.evdel){const s0=srcEv(t.dataset.evdel),od=t.dataset.od;if(!s0)return;if(s0.rep){choixSerie('Supprimer',async()=>{await serieSauf(s0,od);render();toast(`Retiré le ${fmtJ(od)} · la série continue`)},()=>supprimer(s0),t.closest('#agpop').getBoundingClientRect());return}if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Supprimer ?';return}await supprimer(s0);return}
+  if(t.dataset.qbk){qbSel(t.dataset.qbk);if(AGB)AGB.auto=false;return}
+  if(t.hasAttribute('data-qbpaste')){const B=AGB;if(B)await coller(B.d,($('qb-h')||{}).value||B.h);return}
+  if(t.hasAttribute('data-qbmore')){const B=AGB;if(!B)return;const pre={t:$('qb-t').value,k:B.k,jour:$('qb-j').checked,e:($('qb-e')||{}).value||B.e,rep:$('qb-r').value};const h=($('qb-h')||{}).value||B.h;popClose();openAddEv(B.d,h,pre);return}
+  if(t.hasAttribute('data-colljour')){await coller(selDay||TODAY,'');return}
+  if(t.hasAttribute('data-clipx')){AGCLIP=null;render();return}
+  if(t.dataset.agcat){const k=t.dataset.agcat;agOff.has(k)?agOff.delete(k):agOff.add(k);try{localStorage.setItem('qg_agoff',JSON.stringify([...agOff]))}catch(_){}render();return}
+  if(t.hasAttribute('data-agcats')){AGCATS=CATS().map(c=>({...c}));catsSheet();return}
+  if(t.dataset.catc){catsLire();const [i,c]=t.dataset.catc.split('|');AGCATS[+i].c=c;catsSheet();return}
+  if(t.dataset.catdel!==undefined){catsLire();AGCATS.splice(+t.dataset.catdel,1);catsSheet();return}
+  if(t.hasAttribute('data-catadd')){catsLire();AGCATS.push({id:'c'+Date.now().toString(36),n:'Nouvelle catégorie',c:PAL.find(p=>!AGCATS.some(c=>c.c===p))||PAL[AGCATS.length%PAL.length]});catsSheet();const L=document.querySelectorAll('[data-catn]');const x=L[L.length-1];if(x){x.focus();x.select()}return}
+  if(t.hasAttribute('data-catok')){catsLire();await setReg('ag_cats',AGCATS.map(c=>({id:c.id,n:c.n,c:c.c})));AGCATS=null;closeSheet();render();toast('Catégories enregistrées');return}
+  if(t.hasAttribute('data-cpsem')){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Recopier sur la semaine suivante ?';t.style.color='var(--red)';return}t.disabled=true;await copierSemaine();return}
   if(t.dataset.delev){const id=t.dataset.delev;const ev=S.agenda.find(x=>x.id===id);const gx=ev&&ev.gcal?await gDel(ev.gcal):'';await del('agenda',id);S.agenda=S.agenda.filter(x=>x.id!==id);closeSheet();render();toast(gx==='ext'?'Retiré du QG · il reste dans ton Google Agenda':'Supprimé');return}
   if(t.dataset.acc){const [dd,k]=t.dataset.acc.split('|');const pl=PLAGES().find(x=>x.kind===k);await addEvent({d:dd,h:pl.h,e:pl.e,t:pl.t,s:pl.s,k:'task',kind:k,auto:true});render();toast("Ajouté à l'agenda");return}
   if(t.hasAttribute('data-accall')){const mon=monday(wk);let c=0;for(let i=0;i<7;i++){const x=new Date(mon);x.setDate(mon.getDate()+i);const di=iso(x);for(const pl of propos(di)){await addEvent({d:di,h:pl.h,e:pl.e,t:pl.t,s:pl.s,k:'task',kind:pl.kind,auto:true});c++}}render();toast(`${c} plages ajoutées`);return}
@@ -1852,7 +2021,9 @@ function openTransfo(){
     try{const x={id:'t'+Date.now().toString(36),titre:$('tr-t').value.trim(),prenom:$('tr-p').value.trim(),mots:$('tr-m').value.trim(),avant:await photo($('tr-a').files[0]),apres:await photo($('tr-b').files[0])};
       await trSave([...(await trLoad()),x]);closeSheet();render();toast('Transfo ajoutée')}catch(err){console.error(err);b.disabled=false;b.textContent='Ajouter';toast('Photo illisible')}});
 }
-function openAddEv(dd,h){formSheet('Ajouter à l\'agenda',[{k:'t',l:'Titre',req:true,ph:'Séance Karim, appel, anniversaire…'},{k:'d',l:'Date',type:'date',v:dd},{k:'jour',l:'Toute la journée',type:'check',ph:'en haut du jour, tu peux caler d\'autres choses en même temps'},{k:'h',l:'Début',type:'time',v:h},{k:'e',l:'Fin',type:'time',v:plus(h,60)},{k:'s',l:'Détail',ph:'facultatif'},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio (lien Meet)'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:'seance'}],'Ajouter',async g=>{if(g.jour){g.h='';g.e=''}await addEvent({d:g.d,h:g.h||'',e:g.e||'',t:g.t,s:g.s,k:g.k});selDay=g.d;closeSheet();render();toast(G.on?'Ajouté · aussi dans Google Agenda':'Ajouté à l\'agenda')})}
+function openAddEv(dd,h,pre){pre=pre||{};
+  formSheet(pre.dup?'Dupliquer':'Ajouter à l\'agenda',evFields({d:dd,h:h||'18:00',...pre}),pre.dup?'Créer la copie':'Ajouter',async g=>{const x=evVal(g);if(!x.t)return;try{localStorage.setItem('qg_aglast',x.k)}catch(_){}await addEvent(x);selDay=x.d;closeSheet();render();toast(G.on?'Ajouté · aussi dans Google Agenda':'Ajouté à l\'agenda')});
+  agFormSync();if(pre.k){const k=$('g-k');if(k)k.dataset.touched='1'}}
 // ---------- contrat signé en ligne : page /offre/?c=<id> (récap → signature au doigt → paiement Stripe) ----------
 const CONTRAT_DEF=`CONTRAT DE COACHING · LEGACY
 
@@ -1990,7 +2161,7 @@ document.addEventListener('change',async e=>{
   if(e.target.matches('[data-offre]')&&p&&e.target.value===''){await upd('prospects',p.id,{offre:null},p);render();toast('Offre : à définir');return}
   if(e.target.matches('[data-offre]')&&p){const o=S.offres.find(x=>x.id===e.target.value);if(o){await upd('prospects',p.id,{offre:o.nom,montant:o.prix},p);render();toast('Offre mise à jour')}}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();closePresent()}if(e.key==='Enter'&&e.target.id&&e.target.id.startsWith('note-')){e.preventDefault();sheet.querySelector('[data-note]').click()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const p=$('agpop');if(p&&p.classList.contains('on')){popClose();render();return}closeSheet();closePresent()}if(e.key==='Enter'&&e.target.id&&e.target.id.startsWith('note-')){e.preventDefault();sheet.querySelector('[data-note]').click()}});
 scrim.addEventListener('click',closeSheet);
 function fromHash(){const h=location.hash.slice(1);route=TITLES[h]?h:'dashboard';if(h!=='crm'){filtre='all';rech=''}closeSheet();closePresent();render();countUp();window.scrollTo(0,0)}
 window.addEventListener('hashchange',fromHash);
