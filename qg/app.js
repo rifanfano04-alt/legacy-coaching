@@ -350,7 +350,7 @@ function vDash(){
   <div class="split first">
     <section class="block"><div class="bh"><h2>Aujourd'hui</h2><span class="sub">${T0.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</span><span class="right"><a class="btn sm" href="#prospection">Prospecter</a><a class="btn sm" href="#agenda">Agenda</a><button class="btn sm" data-newvideo>+ Idée</button></span></div>
       ${todayBlock()}
-      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev ${e.k}"><span class="h">${e.h||'—'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
+      <div class="agenda" style="margin-top:14px">${dayEv(TODAY).slice(0,6).map(e=>`<div class="ev ${e.k}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}</span></span>${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:''}</div>`).join('')||'<p class="empty">Rien dans l\'agenda aujourd\'hui.</p>'}</div>
     </section>
     <section class="block"><div class="bh"><h2>À relancer</h2><span class="right"><a class="btn sm" href="#crm">Tout le CRM</a></span></div>
       <div class="lines">${todo.length?todo.slice(0,REL_N).map(relLine).join('')+(todo.length>REL_N?`<details class="plus" data-rel ${REL_OPEN?'open':''}><summary><span class="o">Voir les ${todo.length-REL_N} autres</span><span class="c">Réduire</span></summary>${todo.slice(REL_N).map(relLine).join('')}</details>`:''):'<p class="empty">Rien en retard.</p>'}</div>
@@ -835,13 +835,15 @@ function vVentes(){
 let agMode='semaine',mo=0;try{agMode=localStorage.getItem('qg_agmode')||'semaine'}catch(_){}
 const H0=7,H1=23,HPX=44;
 const mins=h=>{const [a,b]=String(h||'0:0').split(':').map(Number);return a*60+(b||0)};
-function placer(evs){const L=[];evs.forEach(e=>{const s=mins(e.h),f=Math.max(s+20,e.e&&mins(e.e)>s?mins(e.e):s+30);let k=L.findIndex(x=>x<=s);if(k<0){k=L.length;L.push(f)}else L[k]=f;e._s=s;e._f=f;e._k=k});const n=Math.max(1,L.length);evs.forEach(e=>e._n=n);return evs}
+// qg-v54 : les colonnes ne se partagent qu'entre événements qui se chevauchent (un événement seul garde toute la largeur)
+function placer(evs){let L=[],grp=[],fin=-1;const clore=()=>{const n=Math.max(1,L.length);grp.forEach(e=>e._n=n);L=[];grp=[]};
+  evs.forEach(e=>{const s=mins(e.h),f=Math.max(s+20,e.e&&mins(e.e)>s?mins(e.e):s+30);if(grp.length&&s>=fin){clore();fin=-1}let k=L.findIndex(x=>x<=s);if(k<0){k=L.length;L.push(f)}else L[k]=f;e._s=s;e._f=f;e._k=k;grp.push(e);fin=Math.max(fin,f)});clore();return evs}
 function vAgenda(){
   const mon=monday(wk);
   const days=Array.from({length:7},(_,i)=>{const x=new Date(mon);x.setDate(mon.getDate()+i);return iso(x)});
   const J=['lun','mar','mer','jeu','ven','sam','dim'];
   const attrs=e=>e.g?`href="${esc(e.url||'#')}" target="_blank" rel="noopener" title="Google Agenda · lecture seule"`:e.k==='meet'&&e.pid?`data-open="${e.pid}"`:`data-ev="${e.id}"`;
-  const chip=(e,st)=>`<${e.g?'a':'button'} class="evc ${e.g?'gg':e.k}" ${attrs(e)} ${st?`style="${st}"`:''}><span>${e.h?e.h+' · ':''}${esc(e.t)}</span>${e.s&&!e.g?`<small>${esc(e.s)}</small>`:''}</${e.g?'a':'button'}>`;
+  const chip=(e,st,cl)=>`<${e.g?'a':'button'} class="evc ${e.g?'gg':e.k}${cl?' '+cl:''}" ${attrs(e)} ${st?`style="${st}"`:''}><span>${e.h?e.h+' · ':''}${esc(e.t)}</span>${e.s&&!e.g?`<small>${esc(e.s)}</small>`:''}</${e.g?'a':'button'}>`;
   const nProp=days.reduce((a,x)=>a+propos(x).length,0);
   const sel=days.includes(selDay)?selDay:days[0];
   const dl=dayEv(sel);
@@ -853,7 +855,7 @@ function vAgenda(){
   const grille=`<div class="wg"><div class="wgh"><span></span>${days.map((x,i)=>`<span class="${x===TODAY?'auj':''}">${J[i]} <b>${+x.slice(8)}</b></span>`).join('')}</div>
     <div class="wga"><span></span>${days.map(x=>`<div>${dayEv(x).filter(e=>!e.h).map(e=>chip(e)).join('')}</div>`).join('')}</div>
     <div class="wgb" style="height:${(H1-H0)*HPX}px"><div class="wgt">${Array.from({length:H1-H0},(_,i)=>`<span style="top:${i*HPX}px">${H0+i} h</span>`).join('')}</div>
-    ${days.map(x=>`<div class="wcol ${x===TODAY?'auj':''}" data-col="${x}">${x===TODAY&&nowM>H0*60&&nowM<H1*60?`<i class="now" style="top:${(nowM-H0*60)/60*HPX}px"></i>`:''}${placer(dayEv(x).filter(e=>e.h)).map(e=>{const top=Math.max(0,(e._s-H0*60)/60*HPX),h=Math.max(20,(Math.min(e._f,H1*60)-Math.max(e._s,H0*60))/60*HPX-2);return chip(e,`top:${top}px;height:${h}px;left:${e._k/e._n*100}%;width:calc(${100/e._n}% - 4px)`)}).join('')}</div>`).join('')}</div></div>`;
+    ${days.map(x=>`<div class="wcol ${x===TODAY?'auj':''}" data-col="${x}">${x===TODAY&&nowM>H0*60&&nowM<H1*60?`<i class="now" style="top:${(nowM-H0*60)/60*HPX}px"></i>`:''}${placer(dayEv(x).filter(e=>e.h)).map(e=>{const top=Math.max(0,(e._s-H0*60)/60*HPX),h=Math.max(20,(Math.min(e._f,H1*60)-Math.max(e._s,H0*60))/60*HPX-2);return chip(e,`top:${top}px;height:${h}px;left:calc((100% - 14px) * ${e._k/e._n});width:calc((100% - 14px) / ${e._n} - 4px)`,h>=34?'haut':'')}).join('')}</div>`).join('')}</div></div>`;
   // mois
   const m0=new Date(moD);m0.setDate(1-((moD.getDay()+6)%7));
   const nbS=Math.ceil((((moD.getDay()+6)%7)+new Date(moD.getFullYear(),moD.getMonth()+1,0).getDate())/7);
@@ -863,7 +865,7 @@ function vAgenda(){
     <div class="wkhead"><button class="btn sm primary" data-addev>+ Ajouter</button><button class="btn sm" data-dictee>${ICON.mic} Dicter</button>${agMode==='semaine'&&nProp?`<button class="btn sm" data-accall>Remplir ma semaine · ${nProp} plage${nProp>1?'s':''}</button>`:''}${agMode==='semaine'&&days.some(x=>S.agenda.some(e=>e.d===x&&e.auto))?'<button class="btn sm" data-clrauto>Retirer les plages auto</button>':''}</div>
     ${agMode==='mois'?mois:`<div class="strip">${days.map((x,i)=>`<button class="${x===sel?'sel':''} ${x===TODAY?'today':''}" data-day="${x}">${J[i]}<b>${+x.slice(8)}</b>${S.agenda.some(e=>e.d===x)?'<i></i>':''}</button>`).join('')}</div>
     ${grille}
-    <div class="dayview"><div class="agenda">${dl.length?dl.map(e=>`<div class="ev ${e.g?'gg':e.k}"><span class="h">${e.h||'—'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}${e.e?' · jusqu\'à '+e.e:''}</span></span>${e.g?`<a class="btn sm" href="${esc(e.url||'#')}" target="_blank" rel="noopener">Google</a>`:`<span class="quick">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:`<button class="btn sm" data-ev="${e.id}">…</button>`}</span>`}</div>`).join(''):'<p class="empty">Rien ce jour-là.</p>'}</div></div>`}
+    <div class="dayview"><div class="agenda">${dl.length?dl.map(e=>`<div class="ev ${e.g?'gg':e.k}"><span class="h">${e.h||'Journée'}</span><span class="bar"></span><span style="min-width:0"><span class="t">${esc(e.t)}</span><br><span class="s">${esc(e.s)}${e.e?' · jusqu\'à '+e.e:''}</span></span>${e.g?`<a class="btn sm" href="${esc(e.url||'#')}" target="_blank" rel="noopener">Google</a>`:`<span class="quick">${e.meet?`<a class="btn sm" href="${esc(e.meet)}" target="_blank" rel="noopener">Meet</a>`:''}${e.k==='meet'&&e.pid?`<button class="btn sm" data-open="${e.pid}">Fiche</button>`:`<button class="btn sm" data-ev="${e.id}">…</button>`}</span>`}</div>`).join(''):'<p class="empty">Rien ce jour-là.</p>'}</div></div>`}
   </section>`;
 }
 // Sauvegardes (qg-v49) : copie complète de la base chaque nuit (fonction faire_sauvegarde, tâche qg-sauvegarde), 14 gardées
@@ -950,11 +952,14 @@ function openSheet(pid){
 function formSheet(title,fields,submitLabel,onSubmit,extraTop){
   sheetId=null;
   showSheet(`<div class="sh"><div class="avb">+</div><div><h3>${esc(title)}</h3>${extraTop||''}</div>${X}</div>
-  <form class="sb form" id="gform">${fields.map(f=>`<div class="field"><label for="g-${f.k}">${esc(f.l)}</label>${f.type==='select'?`<select class="inp" id="g-${f.k}">${f.opts.map(o=>`<option value="${esc(o.v)}" ${o.v===f.v?'selected':''}>${esc(o.t)}</option>`).join('')}</select>`:f.type==='textarea'?`<textarea class="inp" id="g-${f.k}" rows="3" placeholder="${esc(f.ph||'')}">${esc(f.v||'')}</textarea>`:`<input class="inp" id="g-${f.k}" type="${f.type||'text'}" ${f.req?'required':''} placeholder="${esc(f.ph||'')}" value="${esc(f.v||'')}" ${f.type==='tel'?'inputmode="tel"':''}${f.list?` list="dl-${f.k}"`:''}>${f.list?`<datalist id="dl-${f.k}">${f.list.map(o=>`<option value="${esc(o)}"></option>`).join('')}</datalist>`:''}`}</div>`).join('')}</form>
+  <form class="sb form" id="gform">${fields.map(f=>`<div class="field"><label for="g-${f.k}">${esc(f.l)}</label>${f.type==='select'?`<select class="inp" id="g-${f.k}">${f.opts.map(o=>`<option value="${esc(o.v)}" ${o.v===f.v?'selected':''}>${esc(o.t)}</option>`).join('')}</select>`:f.type==='textarea'?`<textarea class="inp" id="g-${f.k}" rows="3" placeholder="${esc(f.ph||'')}">${esc(f.v||'')}</textarea>`:f.type==='check'?`<label class="chk"><input type="checkbox" id="g-${f.k}" ${f.v?'checked':''}><span>${esc(f.ph||'')}</span></label>`:`<input class="inp" id="g-${f.k}" type="${f.type||'text'}" ${f.req?'required':''} placeholder="${esc(f.ph||'')}" value="${esc(f.v||'')}" ${f.type==='tel'?'inputmode="tel"':''}${f.list?` list="dl-${f.k}"`:''}>${f.list?`<datalist id="dl-${f.k}">${f.list.map(o=>`<option value="${esc(o)}"></option>`).join('')}</datalist>`:''}`}</div>`).join('')}</form>
   <div class="sf"><button class="btn primary" form="gform" type="submit">${esc(submitLabel)}</button></div>`);
-  $('gform').addEventListener('submit',async e=>{e.preventDefault();const g={};fields.forEach(f=>g[f.k]=$('g-'+f.k).value.trim());try{await onSubmit(g)}catch(err){console.error(err)}});
+  $('gform').addEventListener('submit',async e=>{e.preventDefault();const g={};fields.forEach(f=>{const el=$('g-'+f.k);g[f.k]=el.type==='checkbox'?(el.checked?'1':''):el.value.trim()});try{await onSubmit(g)}catch(err){console.error(err)}});
+  sheet.querySelectorAll('#gform input[type=checkbox]').forEach(c=>c.dispatchEvent(new Event('change',{bubbles:true})));
   const first=sheet.querySelector('input,select,textarea');first&&first.focus();
 }
+// « Toute la journée » coché : début et fin grisés
+document.addEventListener('change',e=>{if(e.target.id!=='g-jour')return;['g-h','g-e'].forEach(i=>{const x=$(i);if(x){x.disabled=e.target.checked;x.closest('.field').classList.toggle('off',e.target.checked)}})});
 function openAdd(pre){
   formSheet('Nouveau prospect',[
     {k:'prenom',l:'Prénom et nom',req:true,ph:'Samy Khelifi',v:pre?.prenom||''},
@@ -1316,8 +1321,8 @@ async function addEvent(e){const pre=!!e.gcal,tok=G.on&&!e.auto&&!pre?await gTok
   return r}
 function openEvent(id){
   const e=S.agenda.find(x=>x.id===id);if(!e)return;
-  formSheet('Événement',[{k:'t',l:'Titre',req:true,v:e.t},{k:'d',l:'Date',type:'date',v:e.d},{k:'h',l:'Début',type:'time',v:e.h},{k:'e',l:'Fin',type:'time',v:e.e},{k:'s',l:'Détail',v:e.s},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:e.k}],'Enregistrer',
-    async g=>{await upd('agenda',e.id,{titre:g.t,date:g.d,debut:g.h||null,fin:g.e||null,sous_titre:g.s||null,type:g.k});Object.assign(e,{t:g.t,d:g.d,h:g.h,e:g.e,s:g.s,k:g.k});if(e.gcal&&await gTok(true))await gPush(e);closeSheet();render();toast('Enregistré')},
+  formSheet('Événement',[{k:'t',l:'Titre',req:true,v:e.t},{k:'d',l:'Date',type:'date',v:e.d},{k:'jour',l:'Toute la journée',type:'check',v:!e.h,ph:'en haut du jour, tu peux caler d\'autres choses en même temps'},{k:'h',l:'Début',type:'time',v:e.h||'18:00'},{k:'e',l:'Fin',type:'time',v:e.e},{k:'s',l:'Détail',v:e.s},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:e.k}],'Enregistrer',
+    async g=>{if(g.jour){g.h='';g.e=''}await upd('agenda',e.id,{titre:g.t,date:g.d,debut:g.h||null,fin:g.e||null,sous_titre:g.s||null,type:g.k});Object.assign(e,{t:g.t,d:g.d,h:g.h,e:g.e,s:g.s,k:g.k});if(e.gcal&&await gTok(true))await gPush(e);closeSheet();render();toast('Enregistré')},
     `<button class="btn sm" data-delev="${e.id}" style="margin-top:6px">Supprimer</button>`);
 }
 
@@ -1526,7 +1531,7 @@ async function gApi(path,opt={}){
 function gBody(e){
   const b={summary:e.t,description:(e.s||'')+'\nLEGACY QG'};
   if(e.h){const fin=e.e&&e.e>e.h?e.e:plus(e.h,30);b.start={dateTime:`${e.d}T${e.h}:00`,timeZone:'Europe/Paris'};b.end={dateTime:`${e.d}T${fin}:00`,timeZone:'Europe/Paris'}}
-  else{const n=new Date(e.d+'T12:00:00');n.setDate(n.getDate()+1);b.start={date:e.d};b.end={date:iso(n)}}
+  else{const n=new Date(e.d+'T12:00:00');n.setDate(n.getDate()+1);b.start={date:e.d};b.end={date:iso(n)};b.transparency='transparent'}
   return b;
 }
 async function gPush(e){
@@ -1847,7 +1852,7 @@ function openTransfo(){
     try{const x={id:'t'+Date.now().toString(36),titre:$('tr-t').value.trim(),prenom:$('tr-p').value.trim(),mots:$('tr-m').value.trim(),avant:await photo($('tr-a').files[0]),apres:await photo($('tr-b').files[0])};
       await trSave([...(await trLoad()),x]);closeSheet();render();toast('Transfo ajoutée')}catch(err){console.error(err);b.disabled=false;b.textContent='Ajouter';toast('Photo illisible')}});
 }
-function openAddEv(dd,h){formSheet('Ajouter à l\'agenda',[{k:'t',l:'Titre',req:true,ph:'Séance Karim, appel, tournage…'},{k:'d',l:'Date',type:'date',v:dd},{k:'h',l:'Début',type:'time',v:h},{k:'e',l:'Fin',type:'time',v:plus(h,60)},{k:'s',l:'Détail',ph:'facultatif'},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio (lien Meet)'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:'seance'}],'Ajouter',async g=>{await addEvent({d:g.d,h:g.h||'',e:g.e||'',t:g.t,s:g.s,k:g.k});selDay=g.d;closeSheet();render();toast(G.on?'Ajouté · aussi dans Google Agenda':'Ajouté à l\'agenda')})}
+function openAddEv(dd,h){formSheet('Ajouter à l\'agenda',[{k:'t',l:'Titre',req:true,ph:'Séance Karim, appel, anniversaire…'},{k:'d',l:'Date',type:'date',v:dd},{k:'jour',l:'Toute la journée',type:'check',ph:'en haut du jour, tu peux caler d\'autres choses en même temps'},{k:'h',l:'Début',type:'time',v:h},{k:'e',l:'Fin',type:'time',v:plus(h,60)},{k:'s',l:'Détail',ph:'facultatif'},{k:'k',l:'Type',type:'select',opts:[{v:'seance',t:'Séance'},{v:'meet',t:'Appel / visio (lien Meet)'},{v:'task',t:'Tâche'},{v:'perso',t:'Perso'}],v:'seance'}],'Ajouter',async g=>{if(g.jour){g.h='';g.e=''}await addEvent({d:g.d,h:g.h||'',e:g.e||'',t:g.t,s:g.s,k:g.k});selDay=g.d;closeSheet();render();toast(G.on?'Ajouté · aussi dans Google Agenda':'Ajouté à l\'agenda')})}
 // ---------- contrat signé en ligne : page /offre/?c=<id> (récap → signature au doigt → paiement Stripe) ----------
 const CONTRAT_DEF=`CONTRAT DE COACHING · LEGACY
 

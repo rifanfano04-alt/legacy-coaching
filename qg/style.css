@@ -736,3 +736,12 @@ table.tmsg td.wrap small{display:block;color:var(--muted);font-size:12px;margin-
 .rlctl .rlfl:disabled{opacity:.3;cursor:default}
 .rlctl .rlpos{margin-left:auto;font-size:12px}
 .rlsb .rlvid video,.rlsb .rlload{max-height:min(62vh,600px)}
+/* qg-v54 : « Toute la journée » dans le formulaire de l'agenda */
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;flex:none;accent-color:var(--red);cursor:pointer}
+.chk span{color:var(--muted);font-size:13px;line-height:1.35;text-transform:none;letter-spacing:0;font-weight:400}
+.field.off{opacity:.4}
+.field.off .inp{pointer-events:none}
+.ev .h{white-space:nowrap}
+.wcol button.evc{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+.wcol .evc.haut span{white-space:normal;overflow-wrap:anywhere}
