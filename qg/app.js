@@ -1320,8 +1320,16 @@ function compteur(){
   return {n,ca};
 }
 function delta(a,b,avant){if(a===b)return `<span class="tag neutral" title="pareil que ${avant}">=</span>`;return `<span class="tag ${a>b?'up':'bad'}" title="${b} ${avant}">${a>b?'+':'−'}${Math.abs(a-b)}</span>`}
+// qg-v56 : la période en cours se compare à la période d'avant « à date égale » (autant de jours écoulés), ou à la période d'avant entière
+let perCmp=(()=>{try{return localStorage.qgPerCmp||'egal'}catch(_){return 'egal'}})();
+const perEnCours=w=>perOff===0&&TODAY<w.b;
+function fenAvant(w){
+  const p=fenetre(crmPer,perOff-1);if(!perEnCours(w)||perCmp!=='egal')return p;
+  const j=Math.round((new Date(TODAY+'T12:00:00')-new Date(w.a+'T12:00:00'))/864e5),t=new Date(p.a+'T12:00:00');t.setDate(t.getDate()+j);const b=iso(t);
+  return b>=p.b?p:{...p,b,avant:p.avant+' au même jour'};
+}
 function vPeriode(){
-  const w=fenetre(crmPer,perOff),wp=fenetre(crmPer,perOff-1),{n,ca}=compteur();
+  const w=fenetre(crmPer,perOff),wp=fenAvant(w),{n,ca}=compteur();
   const r1=n('r1',w),r1f=n('r1f',w),l1=n('lapin1',w),r2c=n('r2c',w),r2f=n('r2',w),l2=n('lapin2',w),sg=n('gagne',w);
   const K=(lab,k,sub)=>`<div class="kpi"><span class="lab">${lab}${delta(n(k,w),n(k,wp),wp.avant)}</span><span class="val">${n(k,w)}</span><span class="sub">${sub}</span></div>`;
   const ST=[...FLUX,'gagne'].map(k=>({k,t:k==='nouveau'?'Ont répondu':etapeT(k),a:n(k,w),b:n(k,wp)})).concat([{k:'suivi',t:'Mis à recontacter',a:n('suivi',w),b:n('suivi',wp)},{k:'perdu',t:'Perdus',a:n('perdu',w),b:n('perdu',wp)}]);
@@ -1344,7 +1352,7 @@ document.addEventListener('click',e=>{const r=e.target.closest('[data-perhist]')
 function perBar(){
   const w=fenetre(crmPer,perOff);
   return `<div class="perbar"><div class="cvue per" role="tablist" aria-label="Période">${PERS.map(([k,t])=>`<button role="tab" aria-selected="${crmPer===k}" class="${crmPer===k?'on':''}" data-per="${k}">${t}</button>`).join('')}</div>
-  ${crmPer!=='tout'?`<div class="pernav"><button class="ic" data-peroff="-1" aria-label="Période d'avant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button><span class="pl"><b>${esc(w.lab)}</b>${w.sub?`<small>${esc(w.sub)}</small>`:''}</span><button class="ic" data-peroff="1" aria-label="Période d'après" ${perOff>=0?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>${perOff<0?'<button class="btn sm" data-peroff="0">Revenir à aujourd\'hui</button>':''}</div>`:''}</div>`;
+  ${crmPer!=='tout'?`<div class="pernav"><button class="ic" data-peroff="-1" aria-label="Période d'avant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button><span class="pl"><b>${esc(w.lab)}</b>${w.sub?`<small>${esc(w.sub)}</small>`:''}</span><button class="ic" data-peroff="1" aria-label="Période d'après" ${perOff>=0?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>${perOff<0?'<button class="btn sm" data-peroff="0">Revenir à aujourd\'hui</button>':''}</div>`:''}${crmPer!=='tout'&&perEnCours(w)?`<div class="cvue per" role="group" aria-label="Comparer avec la période d'avant">${[['egal','À date égale'],['entier','Période entière']].map(([k,t])=>`<button aria-pressed="${perCmp===k}" class="${perCmp===k?'on':''}" data-percmp="${k}" title="${k==='egal'?'Comparer avec la période d\'avant au même jour':'Comparer avec toute la période d\'avant'}">${t}</button>`).join('')}</div>`:''}</div>`;
 }
 function vClosingAvecPertes(){return vClosing()+pertesHTML(false)}
 function vClosing(){
@@ -1938,6 +1946,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.cfait){const x=S.prospects.find(y=>y.id===t.dataset.cfait);if(x)await rdvFait(x);return}
   if(t.dataset.clapin){const x=S.prospects.find(y=>y.id===t.dataset.clapin);if(x)await lapin(x);return}
   if(t.dataset.per){crmPer=t.dataset.per;perOff=0;try{localStorage.qgCrmPer=crmPer}catch(_){}render();return}
+  if(t.dataset.percmp){perCmp=t.dataset.percmp;try{localStorage.qgPerCmp=perCmp}catch(_){}render();return}
   if(t.dataset.peroff!==undefined){const v=+t.dataset.peroff;perOff=v===0?0:Math.min(0,perOff+v);render();return}
   if(t.dataset.cvue){crmVue=t.dataset.cvue;try{localStorage.qgCrmVue=crmVue}catch(_){}render();return}
   if(t.dataset.cetape){crmVue='liste';filtre=t.dataset.cetape;render();window.scrollTo(0,0);return}
