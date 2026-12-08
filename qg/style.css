@@ -566,6 +566,21 @@ details.plus[open] .c{display:inline}
 @media (max-width:860px){.rlf{grid-template-columns:84px minmax(0,1fr);gap:14px}.rlpl,.rlmini{width:84px}.rlb .igact .btn{min-height:40px}}
 @media (max-width:420px){.rlb .igact .primary{margin-left:0}}
 button.rlpl{padding:0;border:0;background:none;cursor:pointer;font:inherit;color:inherit}
+/* qg-v57 : onglets À trier / Gardés ; un réel gardé garde sa fiche (coche verte), un réel jeté sort du fil */
+.rltabs{display:flex;gap:2px;align-items:center;margin-left:-10px}
+.rltab{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--dim);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+.rltab:hover{color:var(--fg)}
+.rltab.on{color:var(--fg);background:var(--raise)}
+.rltab:not(.on) .badge{opacity:.7}
+.rltab:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.rlokb{position:absolute;top:7px;left:7px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:#06120a;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.rlgd{margin-left:auto;display:inline-flex;align-items:center;gap:8px;min-height:36px;color:var(--muted);font-size:12px;text-decoration:none;white-space:nowrap}
+.rlgd:hover{color:var(--fg)}
+.rlokt{align-self:center}
+.rlf{transition:opacity .2s ease,transform .22s cubic-bezier(.2,.8,.2,1)}
+.rlf.rlout{opacity:0;transform:translateX(18px)}
+@media (max-width:860px){.rltab{min-height:44px}.rlgd{min-height:40px}}
+@media (max-width:420px){.rlgd{margin-left:0}}
 .rlsb{gap:14px;padding-top:14px}
 .rlvid{border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line2);flex:0 0 auto;display:flex;justify-content:center}
 .rlvid video{display:block;width:100%;max-height:min(72vh,680px);aspect-ratio:9/16;object-fit:contain;background:#000}

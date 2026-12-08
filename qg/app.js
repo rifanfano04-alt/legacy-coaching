@@ -491,7 +491,7 @@ const RL_FILTRES=[{k:'tous',t:'Tous'},{k:'maison',t:'Faisable chez toi'},{k:'sal
 const RL_TRIS=[{k:'coms',t:'Plus commentés'},{k:'vues',t:'Plus vus'},{k:'ajoute',t:'Nouveaux'}];
 const RL_SPORT=['street lifting','calisthénie','muscu','fitness'];
 const RL_LIEU={maison:'Chez toi',face:'Face caméra',salle:'Salle',dehors:'Dehors'};
-const RL={filtre:RL_FILTRES.some(x=>x.k===localStorage.qgRlF)?localStorage.qgRlF:'tous',tri:RL_TRIS.some(x=>x.k===localStorage.qgRlT)?localStorage.qgRlT:'coms',items:[],fin:false,charge:false,err:false,gen:0};
+const RL={filtre:RL_FILTRES.some(x=>x.k===localStorage.qgRlF)?localStorage.qgRlF:'tous',tri:RL_TRIS.some(x=>x.k===localStorage.qgRlT)?localStorage.qgRlT:'coms',vue:localStorage.qgRlV==='gardes'?'gardes':'trier',items:[],fin:false,charge:false,err:false,gen:0};
 const REELS=()=>[...RL.items,...(S.rlGardes||[])];   // réels chargés (fil + gardés) : pour retrouver un réel par son code
 const RLN=()=>S.rlN||{todo:0,jete7:0};
 // Au démarrage : les gardés (pour Vidéos) et les compteurs ; le fil se charge quand on ouvre l'onglet
@@ -515,7 +515,8 @@ function rlRequete(){
 }
 async function rlCharger(){
   if(RL.charge||RL.fin)return;RL.charge=true;RL.err=false;const gen=RL.gen;
-  const r=await rlRequete().range(RL.items.length,RL.items.length+RL_PAQUET-1).then(x=>x,()=>({error:1}));
+  const k=RL.items.filter(x=>!x.statut).length;   // les réels gardés restent affichés mais ne comptent plus dans « à trier »
+  const r=await rlRequete().range(k,k+RL_PAQUET-1).then(x=>x,()=>({error:1}));
   if(gen!==RL.gen)return;   // filtre ou tri changé entre-temps
   RL.charge=false;
   if(r.error){RL.err=true;rlMajFin();return}
@@ -549,7 +550,7 @@ const RLSTAT=[['vues','vues'],['likes','j\'aime'],['coms','commentaires']];
 const miniSrc=r=>photoOk(r.mini)?r.mini:(/^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//.test(r.img||'')?r.img:'');
 let MINI_BUSY=false;
 async function figerMinis(){
-  if(MINI_BUSY)return;const a=RL.items.filter(r=>!photoOk(r.mini)&&r.img).slice(0,10);if(!a.length)return;MINI_BUSY=true;
+  if(MINI_BUSY)return;const vus=new Set(),a=REELS().filter(r=>!vus.has(r.id)&&vus.add(r.id)&&!photoOk(r.mini)&&r.img).slice(0,10);if(!a.length)return;MINI_BUSY=true;
   for(const r of a){try{const b=await fetch(r.img,{mode:'cors'}).then(x=>{if(!x.ok)throw new Error(x.status);return x.blob()});const bm=await createImageBitmap(b);const w=144,h=Math.round(bm.height*w/bm.width);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bm,0,0,w,h);const mini=c.toDataURL('image/jpeg',.72);if(!(await T('reels').update({mini,img:null}).eq('id',r.id)).error){r.mini=mini;r.img=null}}catch(_){r.img=null}}
   MINI_BUSY=false;
 }
@@ -560,12 +561,15 @@ function rlTags(r){
   if(r.niche&&!RL_SPORT.includes(r.niche))t.push(`<span class="tag violet">${esc(r.niche)}</span>`);
   return t.join('');
 }
+// Réel gardé : la fiche reste telle quelle (vidéo comprise), avec une coche et son étape dans Vidéos
+const rlEtape=r=>{const v=S.videos.find(x=>x.slug===r.video);return v?(v.statut===1?'à tourner':STEPS[v.statut-1].toLowerCase()):'retiré de Vidéos'};
+const rlGardeEtat=r=>`<a class="rlgd" href="#videos" title="Voir dans Vidéos"><span class="tag up">✓ Gardé</span><span>${rlEtape(r)}</span></a>`;
 function reelFiche(r){
-  const src=miniSrc(r);
+  const src=miniSrc(r),ok=r.statut==='garde';
   const mini=src?`<img class="rlmini" src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="rlmini none" aria-hidden="true">${ICON.reel}</span>`;
   const st=RLSTAT.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>`<span><b class="num">${nbK(r[k])}</b> ${t}</span>`).join('');
-  return `<article class="rlf" data-rlid="${esc(r.id)}">
-    <button class="rlpl" data-rlplay="${esc(r.id)}" aria-label="Lire le réel de @${esc(r.compte)}">${mini}<span class="rlplay" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></button>
+  return `<article class="rlf${ok?' rlok':''}" data-rlid="${esc(r.id)}">
+    <button class="rlpl" data-rlplay="${esc(r.id)}" aria-label="Lire le réel de @${esc(r.compte)}">${mini}${ok?'<span class="rlokb" aria-hidden="true">✓</span>':''}<span class="rlplay" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></button>
     <div class="rlb">
       <div class="igh"><a class="h" href="${igUrl(r.compte)}" target="_blank" rel="noopener">@${esc(r.compte)}</a>${r.abo?`<span class="igm">${abo(r.abo)}</span>`:''}</div>
       ${st?`<div class="rlst">${st}</div>`:''}
@@ -573,26 +577,26 @@ function reelFiche(r){
       ${r.sujet?`<p class="rlsuj">${esc(r.sujet)}</p>`:''}
       ${r.pourquoi?`<p class="rlwhy"><b>Pourquoi ça a marché</b> ${esc(r.pourquoi)}</p>`:''}
       ${r.adaptation?`<div class="rlad"><span class="k">Ton adaptation</span>${esc(r.adaptation)}</div>`:''}
-      <div class="igact"><button class="btn sm" data-rlplay="${esc(r.id)}">▶ Lire</button><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram" title="Ouvrir sur Instagram">${ICON.ig}</a><button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}" title="Ajouter à « À tourner » dans Vidéos">Garder</button></div>
+      <div class="igact"><button class="btn sm" data-rlplay="${esc(r.id)}">▶ Lire</button><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram" title="Ouvrir sur Instagram">${ICON.ig}</a>${ok?rlGardeEtat(r):`<button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}" title="Ajouter à « À tourner » dans Vidéos">Garder</button>`}</div>
     </div></article>`;
 }
 function vReels(){
-  const gard=S.rlGardes||[],n=RLN(),w7=r=>r.le&&diff(r.le)>-7;
+  const gard=S.rlGardes||[],n=RLN(),w7=r=>r.le&&diff(r.le)>-7,G=RL.vue==='gardes';
   const stats=[{t:'À trier',n:n.todo},{t:'Gardés',n:gard.filter(w7).length,s:'7 jours'},{t:'Jetés',n:n.jete7,s:'7 jours'},{t:'Tournés',n:gard.filter(r=>{const v=S.videos.find(x=>x.slug===r.video);return v&&v.statut>=2}).length}];
-  const vid=r=>S.videos.find(x=>x.slug===r.video);
   const cp=S.reg.reels_copie;
-  setTimeout(()=>{rlMajFin();rlGuetter();if(!RL.items.length&&!RL.fin)rlCharger();else setTimeout(figerMinis,400)},0);
+  setTimeout(()=>{if(G){if(RL_OBS)RL_OBS.disconnect();setTimeout(figerMinis,400);return}rlMajFin();rlGuetter();if(!RL.items.length&&!RL.fin)rlCharger();else setTimeout(figerMinis,400)},0);
+  // deux onglets : « À trier » (le fil) et « Gardés » (les mêmes fiches, vidéo comprise)
+  const onglets=`<div class="rltabs" role="tablist" aria-label="Réels">${[['trier','À trier',n.todo],['gardes','Gardés',gard.length]].map(([k,t,c])=>`<button class="rltab${RL.vue===k?' on':''}" role="tab" aria-selected="${RL.vue===k}" data-rlvue="${k}">${t}<span class="badge plain">${num(c)}</span></button>`).join('')}</div>`;
   return `
   <div class="kpis">${stats.map(s=>`<div class="kpi"><span class="lab">${s.t}${s.s?`<span class="tag neutral">${s.s}</span>`:''}</span><span class="val">${num(s.n)}</span></div>`).join('')}</div>
-  <section class="block"><div class="bh"><h2 class="t">À trier</h2><span class="badge plain">${num(n.todo)}</span><span class="right"><span class="seg2" role="group" aria-label="Trier">${RL_TRIS.map(x=>`<button class="${RL.tri===x.k?'on':''}" data-rltri="${x.k}" aria-pressed="${RL.tri===x.k}">${x.t}</button>`).join('')}</span></span></div>
-    <p class="sub igaide">De vrais réels qui ont cartonné (mot-clé en commentaire, abonnés, beaucoup de j'aime), dans ta niche ou ailleurs : tu les refais à ta façon pour le street lifting. <b>Garder</b> l'ajoute à tes vidéos à tourner, <b>Jeter</b> le retire.${cp&&cp.copies?` Les vidéos sont copiées dans le QG pour rester lisibles : ${num(cp.copies)} pour l'instant.`:''}</p>
+  <section class="block"><div class="bh">${onglets}<span class="right">${G?`<a class="btn sm" href="#videos">Voir Vidéos</a>`:`<span class="seg2" role="group" aria-label="Trier">${RL_TRIS.map(x=>`<button class="${RL.tri===x.k?'on':''}" data-rltri="${x.k}" aria-pressed="${RL.tri===x.k}">${x.t}</button>`).join('')}</span>`}</span></div>
+  ${G?`<p class="sub igaide">Les réels que tu as gardés, avec leur vidéo : clique sur l'image pour la regarder. Ils sont aussi dans Vidéos, à tourner.</p>
+    ${gard.length?`<div class="rlg" id="rlgg">${gard.map(reelFiche).join('')}</div>`:`<p class="empty">Pas encore de réel gardé. Dans « À trier », <b>Garder</b> met de côté ceux qui te parlent.</p>`}`
+  :`<p class="sub igaide">De vrais réels qui ont cartonné (mot-clé en commentaire, abonnés, beaucoup de j'aime), dans ta niche ou ailleurs : tu les refais à ta façon pour le street lifting. <b>Garder</b> le met de côté (il reste affiché ici et part dans tes vidéos à tourner), <b>Jeter</b> le retire.${cp&&cp.copies?` Les vidéos sont copiées dans le QG pour rester lisibles : ${num(cp.copies)} pour l'instant.`:''}</p>
     <div class="pills rlfil" role="group" aria-label="Filtrer">${RL_FILTRES.map(x=>`<button class="btn sm ${RL.filtre===x.k?'on':''}" data-rlfil="${x.k}" aria-pressed="${RL.filtre===x.k}">${x.t}</button>`).join('')}</div>
     <div class="rlg" id="rlg">${RL.items.map(reelFiche).join('')}</div>
-    <div class="rlfin" id="rlfin"></div>
-  </section>
-  ${gard.length?`<section class="block"><div class="bh"><h2 class="t">Gardés</h2><span class="right"><a class="btn sm" href="#videos">Voir Vidéos</a></span></div>
-    <div class="lines">${gard.slice(0,12).map(r=>{const v=vid(r);return `<div class="line"><span class="l">${esc(v?v.titre:r.titre||r.sujet||'Réel')}<small>${fmtS(r.le)} · d'après @${esc(r.compte)}${v?' · '+STEPS[v.statut-1]:' · retiré de Vidéos'}</small></span><span class="r"><button class="btn sm" data-rlplay="${esc(r.id)}">▶ Modèle</button></span></div>`}).join('')}</div>
-  </section>`:''}`;
+    <div class="rlfin" id="rlfin"></div>`}
+  </section>`;
 }
 // Lecteur : la copie gardée dans le QG (lien signé valable 6 h), sinon l'adresse Instagram tant qu'elle marche (oe = date de fin, en hexadécimal)
 const vidOk=r=>{const u=String(r.vid||'');if(!/^https:\/\/[\w.-]+\.(cdninstagram\.com|fbcdn\.net)\//.test(u))return false;const m=u.match(/[?&]oe=([0-9A-Fa-f]+)/);return !m||parseInt(m[1],16)*1000>Date.now()+60e3};
@@ -609,19 +613,19 @@ const vidSecours=r=>`<div class="rlexp">${miniSrc(r)?`<img src="${miniSrc(r)}" a
 let RL_COURANT=null;
 async function lireReel(id){
   const r=REELS().find(x=>x.id===id);if(!r)return;RL_COURANT=id;
-  const liste=RL.items,i=liste.findIndex(x=>x.id===id),prev=i>0?liste[i-1]:null,next=i>=0?liste[i+1]||null:null;
+  const G=RL.vue==='gardes'&&r.statut==='garde',liste=G?(S.rlGardes||[]):RL.items,i=liste.findIndex(x=>x.id===id),prev=i>0?liste[i-1]:null,next=i>=0?liste[i+1]||null:null;
   const st=RLSTAT.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>`<b class="num">${nbK(r[k])}</b> ${t}`).join(' · ');
   window.__rlSecours=vidSecours(r);
   sheet.querySelectorAll('video').forEach(v=>{try{v.pause()}catch(_){}});
   showSheet(`<div class="sh"><div style="min-width:0"><h3>@${esc(r.compte)}</h3><span class="sub">${st}</span></div>${X}</div>
   <div class="sb rlsb"><div class="rlvid" id="rlvid"><div class="rlload" role="status" aria-label="Chargement de la vidéo"></div></div>
-    <div class="rlctl">${i>=0?`<button class="btn sm rlfl" data-rlplay="${prev?esc(prev.id):''}" ${prev?'':'disabled'} aria-label="Réel précédent" title="Réel précédent (←)">←</button>`:''}${!r.statut?`<button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}">Garder</button>`:''}<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram" title="Ouvrir sur Instagram">${ICON.ig}</a>${i>=0?`<span class="sub num rlpos">${i+1} / ${num(Math.max(RLN().todo,liste.length))}</span><button class="btn sm rlfl" data-rlplay="${next?esc(next.id):''}" ${next?'':'disabled'} aria-label="Réel suivant" title="Réel suivant (→)">→</button>`:''}</div>
+    <div class="rlctl">${i>=0?`<button class="btn sm rlfl" data-rlplay="${prev?esc(prev.id):''}" ${prev?'':'disabled'} aria-label="Réel précédent" title="Réel précédent (←)">←</button>`:''}${!r.statut?`<button class="btn sm rljet" data-rljet="${esc(r.id)}">Jeter</button><button class="btn sm primary" data-rlgarde="${esc(r.id)}">Garder</button>`:r.statut==='garde'?`<span class="tag up rlokt">✓ Gardé · ${rlEtape(r)}</span>`:''}<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur Instagram" title="Ouvrir sur Instagram">${ICON.ig}</a>${i>=0?`<span class="sub num rlpos">${i+1} / ${num(G?liste.length:Math.max(RLN().todo,liste.length))}</span><button class="btn sm rlfl" data-rlplay="${next?esc(next.id):''}" ${next?'':'disabled'} aria-label="Réel suivant" title="Réel suivant (→)">→</button>`:''}</div>
     ${rlTags(r)?`<div class="pills rltags">${rlTags(r)}</div>`:''}
     ${r.sujet?`<p class="rlsuj">${esc(r.sujet)}</p>`:''}
     ${r.pourquoi?`<p class="rlwhy"><b>Pourquoi ça a marché</b> ${esc(r.pourquoi)}</p>`:''}
     ${r.adaptation?`<div class="rlad"><span class="k">Ton adaptation</span>${esc(r.adaptation)}</div>`:''}
   </div>`);
-  if(i>=liste.length-4&&!RL.fin)rlCharger();   // on charge la suite en avance
+  if(!G&&i>=liste.length-4&&!RL.fin)rlCharger();   // on charge la suite en avance
   const u=await rlLien(r);if(RL_COURANT!==id)return;const box=$('rlvid');if(!box)return;
   box.innerHTML=u?`<video src="${esc(u)}" ${miniSrc(r)?`poster="${miniSrc(r)}"`:''} controls autoplay playsinline preload="auto" onerror="this.parentNode.innerHTML=window.__rlSecours"></video>`:vidSecours(r);
 }
@@ -634,7 +638,8 @@ document.addEventListener('keydown',e=>{
 // Trier un réel : une seule ligne modifiée ; dans le lecteur, on passe directement au suivant
 async function trierReel(id,statut){
   const r=REELS().find(x=>x.id===id);if(!r)return;const avant=r.statut||'';
-  const liste=RL.items,i=liste.findIndex(x=>x.id===id),suivant=i>=0?liste[i+1]||liste[i-1]||null:null;
+  const liste=RL.items,i=liste.findIndex(x=>x.id===id),aTrier=x=>x.id!==id&&!x.statut;
+  const suivant=i>=0?liste.slice(i+1).find(aTrier)||liste.slice(0,i).reverse().find(aTrier)||null:null;   // dans le lecteur : le prochain encore à trier
   const ch={statut,le:TODAY};
   if(statut==='garde'&&!r.video){
     let slug='r-'+(slugify(r.titre||r.sujet||r.compte)||'reel');slug=slug.slice(0,40);let n=2;const b=slug;while(S.videos.some(v=>v.slug===slug)||S.liens.some(l=>l.slug===slug))slug=b+'-'+n++;
@@ -642,10 +647,15 @@ async function trierReel(id,statut){
   }
   if(statut==='jete')Object.assign(ch,{mini:null,img:null});   // la copie de la vidéo est effacée par copier-reels
   const res=await T('reels').update(ch).eq('id',id);if(res.error)throw res.error;
-  Object.assign(r,ch);if(i>=0)liste.splice(i,1);
+  Object.assign(r,ch);
+  const lecteur=!!sheet.querySelector('.rlvid');
+  if(statut==='jete'){
+    const el=!lecteur&&!reduced&&document.querySelector(`.rlf[data-rlid="${CSS.escape(id)}"]`);
+    if(el){el.classList.add('rlout');await new Promise(ok=>setTimeout(ok,220))}
+    const j=liste.findIndex(x=>x.id===id);if(j>=0)liste.splice(j,1);
+  }
   const n=RLN();if(!avant)n.todo=Math.max(0,n.todo-1);if(statut==='jete')n.jete7=(n.jete7||0)+1;else S.rlGardes=[r,...(S.rlGardes||[]).filter(x=>x.id!==id)];S.rlN=n;
   if(navigator.vibrate)try{navigator.vibrate(10)}catch(_){}
-  const lecteur=!!sheet.querySelector('.rlvid');
   render();toast(statut==='garde'?'Gardé · ajouté à « À tourner »':'Jeté');
   if(lecteur){if(suivant)lireReel(suivant.id);else closeSheet()}
 }
@@ -1806,6 +1816,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.copy!==undefined){navigator.clipboard&&navigator.clipboard.writeText(t.dataset.copy).then(()=>toast('Copié'),()=>toast('Sélectionne le texte pour le copier'));return}
   if(t.dataset.ig!==undefined){const x=S.ig.find(y=>y.id===t.dataset.ig);const fait=!x.fait;await upd('ig_comptes',x.id,{fait,fait_le:fait?TODAY:null,msg:fait?((envDe(x)&&envDe(x).v)||x.msg||choisirMsg(x)):null},x);const nb=Math.max(0,dmToday()+(fait?1:-1));await q(T('dm_jours').upsert({jour:TODAY,nb}));S.dm[TODAY]=nb;render();toast(fait?`@${x.handle} contacté · ${nb}/${OBJ_DM()}`:'Annulé');return}
   if(t.dataset.rlplay!==undefined){lireReel(t.dataset.rlplay);return}
+  if(t.dataset.rlvue){if(t.dataset.rlvue!==RL.vue){RL.vue=localStorage.qgRlV=t.dataset.rlvue;render()}return}
   if(t.dataset.rlfil){if(t.dataset.rlfil!==RL.filtre)rlChoisir(t.dataset.rlfil);return}
   if(t.dataset.rltri){if(t.dataset.rltri!==RL.tri)rlChoisir(null,t.dataset.rltri);return}
   if(t.hasAttribute('data-rlplus')){RL.err=false;rlMajFin();rlCharger();return}
