@@ -15199,7 +15199,9 @@ async function chargerEquipe() {
   const moi = DATA[idx], j = await betaApi({ action: 'coachAthletes' });
   EQUIPE = (j.athletes || []).map(x => ({ srv: x.code, code: String(x.prenom || x.code).toUpperCase(), prenom: x.prenom || x.code })).filter(x => x.code !== moi.code);
   await Promise.all(EQUIPE.map(x => betaApi({ action: 'coachFiche', athlete: x.srv }).then(f => {
-    const a = window.betaConstruire(f.fiche, progDe(f.fiche), x.prenom); a.beta.srv = x.srv; a.beta.coach = false; ajouterAth(a);
+    const a = window.betaConstruire(f.fiche, progDe(f.fiche), x.prenom); a.beta.srv = x.srv; a.beta.coach = false;
+    if (window.betaSurnom) a.prenom = window.betaSurnom(a.prenom);   // (08/12) son surnom dans ta vue coach aussi
+    ajouterAth(a);
   }).catch(e => console.error('bêta : fiche de ' + x.prenom, e))));
   await lireEtatsEquipe();
 }
@@ -15735,6 +15737,21 @@ const bdFermer = t => { fermerAccueil(); document.documentElement.classList.remo
     }
   } catch (e) { console.error('bêta : bandeau bilan de départ', e); }
   return r; }; }
+
+/* ════════════ (08/12, coach) LES SURNOMS DE LEX ════════════
+   « LEX prononce super mal son prénom » : LEX appelle Kelyan « Khos », à l'écrit (sa bulle) comme à l'oral. À l'oral on lui fait lire
+   « Kosse », pour que le S s'entende. Le prénom du Sheet, de la carte et de la vue coach ne change pas. */
+{ const SURNOMS = [{ re: /\bkelyan\b/gi, ecrit: 'Khos', voix: /\b(?:kelyan|khos)\b/gi, dit: 'Kosse' }];
+  const ecrit = t => typeof t !== 'string' ? t : SURNOMS.reduce((s, x) => s.replace(x.re, m => m === m.toUpperCase() ? x.ecrit.toUpperCase() : x.ecrit), t);
+  const dit = t => typeof t !== 'string' ? t : SURNOMS.reduce((s, x) => s.replace(x.voix, x.dit), t);
+  // la voix : tout ce que LEX dit passe par speechSynthesis.speak
+  try { const ss = window.speechSynthesis; if (ss && typeof ss.speak === 'function') { const sp0 = ss.speak.bind(ss);
+    ss.speak = function (u) { try { if (u && typeof u.text === 'string') u.text = dit(u.text); } catch (e) {} return sp0(u); }; } } catch (e) {}
+  // l'écrit : la bulle de LEX (#cap)
+  const d0 = decode;
+  decode = function (el, text) { try { if (el && el.closest && el.closest('#cap')) text = ecrit(text); } catch (e) {}
+    return d0.apply(this, [el, text].concat([].slice.call(arguments, 2))); };
+}
 })();
 
 </script>
@@ -15973,6 +15990,11 @@ const SYNC = lire('beta-sync') || PROD;
 const CLE_CODE = 'lgcy-prog-code', CLE_CACHE = 'beta-donnees', CLE_BOITE = 'beta-envois';
 window.BETA = { SYNC, version: '1' };
 window.BETA_DATA = [];
+/* (08/12, coach) LES SURNOMS : le nom affiché dans l'app (en-tête, carte, mur, LEX, vue coach). Le prénom du registre reste son
+   identité en coulisses (code de l'app, mesures du LAB, dossier Drive), on n'y touche pas. Clé = prénom du registre en minuscules. */
+const SURNOMS = { kelyan: 'Khos' };
+window.betaSurnom = p => SURNOMS[String(p || '').trim().toLowerCase()] || p;
+const surnommer = a => { if (a && a.prenom) a.prenom = window.betaSurnom(a.prenom); return a; };
 
 function api(payload, ms) {
   const ctrl = window.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), ms || 45000);
@@ -15989,7 +16011,7 @@ function charger(forcer) {
   return Promise.all([api({ action: 'program', code }, 60000), api({ action: 'maFiche', code, forcer: !!forcer }, 60000)]).then(([prog, mf]) => {
     if (prog.role === 'coach' && !prog.seances) { const er = new Error('Ce code est un code coach sans Sheet d\'entraînement : utilise ton code athlète.'); er.serveur = true; throw er; }
     const a = window.betaConstruire(mf.fiche, prog, prog.prenom || mf.prenom || 'Athlète');
-    a.beta.coach = !!prog.coach;
+    a.beta.coach = !!prog.coach; surnommer(a);
     ecrire(CLE_CACHE, JSON.stringify({ le: Date.now(), a }));
     return a;
   });
@@ -16291,7 +16313,7 @@ function demarrer() {
   if (!lire(CLE_CODE)) return entree();
   let cache = null; try { cache = JSON.parse(lire(CLE_CACHE) || 'null'); } catch (e) {}
   if (cache && cache.a) {
-    window.BETA_DATA.push(cache.a); lancer();
+    window.BETA_DATA.push(surnommer(cache.a)); lancer();
     // en arrière-plan : les envois en attente, puis tes données à jour
     window.betaVider().then(() => window.betaRafraichir(true)).then(() => { if (window.betaApresMaj) window.betaApresMaj(); }, () => {})
       .then(() => window.betaSyncEtat()).catch(() => {}).then(() => pousserEnvois());
