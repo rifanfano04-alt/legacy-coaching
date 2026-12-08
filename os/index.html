@@ -14445,7 +14445,12 @@ const catPoids = (pc, femme) => { const L = femme ? [52, 57, 63, 70] : [59, 66, 
 const estElastique = (x, e) => /[ée]last/i.test([x && x.nom, x && x.var, e && e.nom, e && e.variante, e && e.elastique ? 'elastique' : ''].join(' '));
 { const o = openRun; openRun = function () {
   // ce que le Sheet dit de cette séance AVANT que l'app ne le reprenne : la saisie compte seulement si elle a été faite
-  try { const a = DATA[idx], s = a.seances[arguments[0]]; if (s) s.exos.forEach(x => { const sa = x.saisie; if (sa && !(sa.rpe1 || sa.rpeLast || sa.note)) x.saisie = Object.assign({}, sa, { charge: null }); }); } catch (e) {}
+  /* (08/12, Kelyan : « je vois pas les charges ») les charges que le coach tape lui-même dans « charge utilisée » (renfo : bench 105…)
+     sur une séance pas encore faite = la charge À FAIRE : affichée en « Charge » quand le Sheet n'a pas de charge recommandée */
+  try { const a = DATA[idx], s = a.seances[arguments[0]]; if (s) s.exos.forEach(x => { const sa = x.saisie; if (sa && !(sa.rpe1 || sa.rpeLast || sa.note)) {
+    const c = sa.charge, r = x.chargeReco;
+    if ((r === null || r === undefined || r === '') && c !== null && c !== undefined && c !== '' && !isNaN(Number(c))) x.chargeReco = Number(c);
+    x.saisie = Object.assign({}, sa, { charge: null }); } }); } catch (e) {}
   const r = o.apply(this, arguments);
   try { if (S && S.s) S.s.exos.forEach((x, i) => { const e = S.ex[i]; if (!e) return; const c = x.chargeReco;
     if (c === null || c === undefined || c === '') e.chargeReco = null; }); } catch (er) {}
@@ -15634,6 +15639,101 @@ window.betaNotifBilan = notifBilan;
 { const o = renderHome; let t = 0; renderHome = function () { const r = o.apply(this, arguments); clearTimeout(t); t = setTimeout(notifBilan, 1500); return r; }; }
 { const o = window.betaBilan; window.betaBilan = function (a, n) { const r = o.apply(this, arguments);
   try { const cle = cleBilan(a, n), ob = bilLire(); notifAnnuler(cle); ob[cle] = Object.assign(ob[cle] || { t: Date.now() }, { annule: true }); bilEcrire(ob); } catch (e) {}
+  return r; }; }
+
+/* ════════════ (05/12, coach : « il faudrait que je retrouve le bilan quelque part ») LE BILAN DE DÉPART ════════════
+   · COACH : vue coach › fiche de l'athlète › BILAN DE DÉPART : ses vidéos et ses photos sont lues dans TON Drive (serveur bilanDepart :
+     « LEGACY · App / <Prénom> / Bilan de départ »), avec un aperçu ; une vidéo ou une photo touchée s'ouvre dans Google Drive.
+   · ATHLÈTE : s'il a passé l'étape de l'accueil sans rien envoyer, un bandeau sur sa semaine (« Ton bilan de départ ») rouvre l'étape
+     seule ; « ENVOYER À MON COACH » l'envoie et le ramène à sa semaine. « PLUS TARD » : le bandeau revient dans 3 jours. ════════════ */
+{ const st = document.createElement('style');
+  st.textContent = `#bilan a.bd-vig{text-decoration:none;color:inherit}
+#bilan a.bd-phl{display:block;line-height:0}
+#bilan .bd-vig.vide{background:linear-gradient(160deg,#1b1f25,#0b0d10)}
+#bilan span.bd-vig{display:block}
+#bilan a.hlink{display:inline-block;margin-top:18px;text-decoration:none}
+.bd-att{display:flex;align-items:center;gap:10px;margin:2px 0 0;font:500 12.5px/1.45 var(--f-holo);color:var(--dim)}
+.bd-att i{flex:none;width:14px;height:14px;box-sizing:border-box;border:2px solid rgba(233,237,241,.2);border-top-color:var(--data);border-radius:50%;animation:bdTourne .8s linear infinite}
+@keyframes bdTourne{to{transform:rotate(360deg)}}
+html.acc-seul .acc-prog{display:none}`;
+  document.head.appendChild(st); }
+const bdLibelle = nom => String(nom || '').replace(/\.[a-z0-9]{2,5}$/i, '').split(' · ').pop().replace(/^photo\s+/i, '').toUpperCase();
+const bdDate = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }); };
+let bdJeton = null;
+{ const o = openBilanDepart; openBilanDepart = function (code) {
+  const a = athDe(code);
+  if (!estCoachBeta() || !a || !a.beta || !a.beta.srv) return o.apply(this, arguments);
+  cacherEcrans(); closeRecs(); $('#bilan').hidden = false; window.scrollTo(0, 0);
+  const jeton = bdJeton = {};
+  const peindre = corps => { if (bdJeton !== jeton || $('#bilan').hidden) return false;
+    $('#bilan').innerHTML = `<div class="s-top"><button type="button" id="bd-back">‹ VUE COACH</button><span>BILAN DE DÉPART</span></div><h2 class="s-h1">Bilan de ${echap(a.prenom)}</h2>${corps}`;
+    $('#bd-back').onclick = () => { bdJeton = null; ecran(openCoach); }; return true; };
+  const vignette = x => x.apercu ? ` style="background-image:url('${x.apercu}')"` : '';
+  const lire = () => {
+    peindre(`<p class="bd-att"><i></i>Je cherche dans ton Drive…</p>`);
+    betaApi({ action: 'bilanDepart', athlete: a.beta.srv }).then(j => {
+      const fs = j.fichiers || [], vids = fs.filter(f => /^video\//.test(f.mime)), phs = fs.filter(f => /^image\//.test(f.mime));
+      if (!fs.length) { if (peindre(`<p class="cc-etat"><i></i>Pas encore envoyé. ${echap(a.prenom)} peut l'envoyer depuis sa semaine, dans l'app.</p>`)) lexInfo(`${a.prenom} n'a pas encore envoyé son bilan de départ.`); return; }
+      const le = bdDate(fs[fs.length - 1].le);
+      const ok = peindre(`<p class="cc-etat ok"><i></i>Envoyé${le ? ' le ' + le : ''}.</p>
+        <section class="bd-s"><div class="lbl"><span>Ses perfs en vidéo</span><b>${vids.length}</b></div>${vids.length ? `<div class="bd-vids">${vids.map(x => `<figure><a class="bd-vig${x.apercu ? '' : ' vide'}" href="${echap(x.lien)}" target="_blank" rel="noopener"${vignette(x)}><i>▶</i></a><figcaption>${echap(bdLibelle(x.nom))}</figcaption></figure>`).join('')}</div>
+          <p class="acc-note">Touche une vidéo : elle s'ouvre dans Google Drive.</p>` : `<p class="acc-note">Pas de vidéo envoyée.</p>`}</section>
+        <section class="bd-s"><div class="lbl"><span>Ses photos de départ</span><b>${phs.length}</b></div>${phs.length ? `<div class="bd-ph">${phs.map(x => `<figure><a class="bd-phl" href="${echap(x.lien)}" target="_blank" rel="noopener">${x.apercu ? `<img src="${x.apercu}" alt="Photo de départ : ${echap(bdLibelle(x.nom).toLowerCase())}">` : `<span class="bd-vig vide"></span>`}</a><figcaption>${echap(bdLibelle(x.nom))}</figcaption></figure>`).join('')}</div>` : `<p class="acc-note">Pas de photo envoyée.</p>`}</section>
+        ${j.dossier ? `<a class="hlink" href="${echap(j.dossier)}" target="_blank" rel="noopener">OUVRIR SON DOSSIER DANS DRIVE ›</a>` : ''}`);
+      if (ok) lexInfo(`Le bilan de départ de ${a.prenom} : ${vids.length} vidéo${vids.length > 1 ? 's' : ''}, ${phs.length} photo${phs.length > 1 ? 's' : ''}.`);
+    }).catch(e => {
+      // le serveur pas encore mis à jour (action inconnue) : un message clair, sans bouton RÉESSAYER qui ne servirait à rien
+      if (e && /action inconnue/i.test(e.message || '')) { peindre(`<p class="cc-etat"><i></i>Bientôt ici : il manque encore la mise à jour du serveur. En attendant, son bilan est dans ton Drive, dossier « LEGACY · App ».</p>`); return; }
+      if (!peindre(`<p class="cc-etat"><i></i>${e && e.reseau ? 'Pas de réseau.' : "Je n'ai pas pu lire ton Drive" + (e && e.message ? ' : ' + echap(e.message) : '.')}</p><button type="button" class="btn ghost" id="bd-re" style="margin-top:16px">RÉESSAYER</button>`)) return;
+      $('#bd-re').onclick = lire;
+    });
+  };
+  lire();
+}; }
+// côté athlète : l'étape « Ton bilan de départ » de l'accueil, seule
+const BD_PT = 'lgcy-bd-plus-tard';
+const bdNb = R => Object.keys((R && R.videos) || {}).length + Object.keys((R && R.photos) || {}).length;
+const bdEnvoye = code => bdNb(bilansDepart()[code]) > 0;
+function openBilanSeul() {
+  const a = DATA[idx]; if (!a) return;
+  try { sfx.init(); } catch (e) {}
+  fermerAccueil();
+  const ov = document.createElement('div'); ov.id = 'accOv'; ov.className = 'acc'; document.body.appendChild(ov);
+  ACC = { a, ov, R: Object.assign({}, bilansDepart()[a.code] || {}), etape: 'bilan', page: 0, tour: 0, os: ACC_PLAT(), timers: [], raf: 0, seul: true };
+  document.documentElement.classList.add('acc-on', 'acc-seul');
+  etapes('bilan');
+}
+const bdFermer = t => { fermerAccueil(); document.documentElement.classList.remove('acc-seul'); if (t) lexInfo(t); renderHomeSiVisible(); };
+{ const o = etapes; etapes = function (k) {
+  if (typeof ACC !== 'undefined' && ACC && ACC.seul && k !== 'bilan') {
+    if (k === 'tour') {
+      if (!bdNb(ACC.R)) { accDire('Ajoute au moins une vidéo ou une photo, puis envoie.'); return; }
+      o.call(this, k);   // l'envoi (vidéos et photos → ton Drive, l'alerte au coach)
+      return bdFermer("Bilan envoyé à ton coach. Les vidéos partent pendant que tu utilises l'app : garde-la ouverte un moment.");
+    }
+    return bdFermer();
+  }
+  const r = o.apply(this, arguments);
+  if (typeof ACC !== 'undefined' && ACC && ACC.seul) try {   // seule, ce n'est plus « l'étape 3 » de l'accueil, et « PASSER » ferme
+    const k0 = ACC.ov.querySelector('.acc-k'); if (k0) k0.textContent = k0.textContent.replace(/^ÉTAPE \d+ · /, '');
+    const ps = ACC.ov.querySelector('#acc-passer'); if (ps) ps.textContent = 'FERMER ✕';
+  } catch (e) {}
+  return r;
+}; }
+{ const o = terminerAccueil; terminerAccueil = function () {
+  if (typeof ACC !== 'undefined' && ACC && ACC.seul) return bdFermer();
+  return o.apply(this, arguments); }; }
+{ const o = renderHome; renderHome = function () { const r = o.apply(this, arguments);
+  try {
+    const a = DATA[idx], sc = document.querySelector('#home .scards'), pt = Number(localStorage.getItem(BD_PT) || 0);
+    if (sc && a && !estCoachBeta() && accueilFait() && !bdEnvoye(a.code) && Date.now() - pt > 3 * 864e5 && !document.getElementById('h-bd')) {
+      const b = document.createElement('div'); b.className = 'h-notif';
+      b.innerHTML = `<button class="hbanner" type="button" id="h-bd"><i></i><div><b>Ton bilan de départ</b><span>Envoie à ton coach tes vidéos de perfs et tes photos de départ.</span></div></button><button type="button" class="hn-x" id="h-bd-x">PLUS TARD</button>`;
+      sc.before(b);
+      b.querySelector('#h-bd').onclick = () => openBilanSeul();
+      b.querySelector('#h-bd-x').onclick = () => { localStorage.setItem(BD_PT, String(Date.now())); b.remove(); };
+    }
+  } catch (e) { console.error('bêta : bandeau bilan de départ', e); }
   return r; }; }
 })();
 
