@@ -4493,7 +4493,7 @@ const NOMS = [
   [/\bstreight arme\b|\bstraight arme\b/g, "straight arm"], [/\bpull dawn\b/g, "pulldown"], [/\bhigh barre\b/g, "high bar"], [/\bto barre?\b/g, "to bar"],
   [/\btose\b/g, "toes"], [/\bdev militaire\b/g, "développé militaire"], [/\buni lat\b/g, "unilatéral"], [/\bverti\b/g, "vertical"],
   [/\bsupi\b/g, "supination"], [/\bsleeve less\b/g, "sleeveless"], [/\bela b\b/g, "élastique bleu"], [/\bela j\b/g, "élastique jaune"], [/\bela r\b/g, "élastique rouge"], [/\bela v\b/g, "élastique vert"], [/\bela n\b/g, "élastique noir"], [/\bela\b|\belastique\b/g, "élastique"], [/\belevation frontal\b/g, "élévation frontale"],
-  [/\bhspu\b/g, "HSPU"], [/\brdl\b/g, "RDL"], [/\btuck pu\b/g, "tuck push-up"], [/\bemom\b/g, "EMOM"]
+  [/\bhspu\b/g, "HSPU"], [/\brdl\b/g, "RDL"], [/\btuck pu\b/g, "tuck push-up"], [/\bemom\b/g, "EMOM"], [/\bamrap\b/g, "AMRAP"]
 ];
 const nomPropre = n => NOMS.reduce((s, [re, to]) => s.replace(re, to), String(n || "").toLowerCase());
 DATA.forEach(a => {
@@ -4504,7 +4504,7 @@ DATA.forEach(a => {
   a.plan.forEach(p => p.exos.forEach(e => e[0] = nomPropre(e[0])));
 });
 // prononciation : sigles épelés ou dits en entier
-const DIRE = [[/\bRDL\b/g, "R D L"], [/\bHSPU\b/g, "handstand push-up"], [/\bEMOM\b/g, "émom"], [/\b1RM\b/g, "1 R M"]];
+const DIRE = [[/\bRDL\b/g, "R D L"], [/\bHSPU\b/g, "handstand push-up"], [/\bEMOM\b/g, "émom"], [/\bAMRAP\b/g, "amrap"], [/\b1RM\b/g, "1 R M"]];
 const pourVoix = t => DIRE.reduce((s, [re, to]) => s.replace(re, to), t);
 const MAIN = ["squat","pull up","traction","dips","muscle up","deadlift","bench"];
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15754,6 +15754,351 @@ const bdFermer = t => { fermerAccueil(); document.documentElement.classList.remo
 }
 })();
 
+/* ════════════ LEGACY · BÊTA — LES BATTLES (11/12, coach : « simple et efficace pour lui, des formats variés pour moi ») ════════════
+   DANS LE SHEET (rien ne change dans la structure) :
+   · une ligne d'en-tête : code R, variante « battle » + le format. Séries = nombre de tours. Reps = le temps.
+       battle            → enchaîner le plus vite possible (le format des battles « sets & reps ») ; reps = temps limite (facultatif)
+       battle emom       → reps = toutes les combien (1', 2'…) ; séries = tours
+       battle amrap      → reps = la durée (12') : le max de tours
+       battle max        → max de reps sur chaque exo ; reps = temps (facultatif : max en 1')
+       battle tabata     → reps = travail/repos (20/10, 30/30, 40/20) ; séries = tours
+     Note de l'en-tête : « repos 1'30 » (entre les tours), « arrêt au 1er tour raté » (EMOM).
+   · juste en dessous, collées : les exos (séries = tours aussi, reps de chaque tour, lest en charge reco).
+     Reps : 20 · 30s (tenue) · max · 10-8-6-4-2 (échelle : une valeur par tour). Note de l'exo : « unbroken ».
+   · une ligne vide, ou un autre battle, ou la fin de la séance = fin du battle.
+   DANS L'APP : une carte dans la séance, puis plein écran : un chrono, l'exo en cours en grand, UN bouton. Score + RPE → le Sheet. */
+(function () {
+'use strict';
+if (!window.betaEstBattle) return;
+const $b = q => document.querySelector(q);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const duree = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), r = s % 60; return m ? m + "'" + (r ? String(r).padStart(2, '0') : '') : r + 's'; };
+const dit = s => { s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return (m ? m + (m > 1 ? ' minutes' : ' minute') : '') + (m && r ? ' ' : '') + (r || !m ? r + ' secondes' : ''); };
+// « 1' » « 1'30 » « 90s » « 30'' » « 1 min » « 0:45 » → secondes
+const temps = t => { t = norm(t).replace(/\s+/g, '').replace(',', '.').replace(/[’`´]/g, "'").replace(/[”″]/g, '"'); let m;
+  if (!t) return null;
+  if ((m = t.match(/^(\d+):(\d{1,2})$/))) return +m[1] * 60 + +m[2];
+  if ((m = t.match(/^(\d+(?:\.\d+)?)(?:'|min|mn|m)(\d{1,2})?(?:''|"|s|sec)?$/))) return Math.round(+m[1] * 60 + (+m[2] || 0));
+  if ((m = t.match(/^(\d+)(?:''|"|s|sec|secondes?)$/))) return +m[1];
+  return null; };
+const NOMS = { 'muscle up': ['muscle-up', 'muscle-ups'], 'pull up': ['traction', 'tractions'], dips: ['dips', 'dips'], squat: ['squat', 'squats'] };
+const nomEtape = (et, n) => { const base = et.nom === 'renfo' ? (et.var || 'exercice') : ((NOMS[et.nom] || [et.nom, et.nom])[n > 1 ? 1 : 0] + (et.var ? ' ' + et.var : ''));
+  return String(base).trim(); };
+const kg = v => { const n = Number(v); return v !== null && v !== '' && !isNaN(n) && n > 0 ? '+' + String(n).replace('.', ',') + ' kg' : ''; };
+
+/* ---- le format, lu dans le Sheet ---- */
+function lire(x) {
+  const v = norm(x.var + ' ' + (x.nom === 'renfo' ? '' : x.nom)), hdr = String(x.reps || ''), cs = norm(x.consigne);
+  const mode = /\bemom\b|\be\d+mom\b|every|toutes? les/.test(v) ? 'emom' : /\bamrap\b/.test(v) ? 'amrap' : /tabata|\binter|\d+\s*\/\s*\d+/.test(v) || /^\s*\d+\s*(s|'')?\s*\/\s*\d+/.test(hdr) ? 'inter'
+    : /\bmax\b/.test(v) ? 'max' : 'temps';
+  const F = { mode, tours: Math.max(1, Math.trunc(Number(x.sets)) || 1), etapes: [] };
+  if (mode === 'emom') { const m = v.match(/\be(\d+)mom\b/); F.int = temps(hdr) || (m ? +m[1] * 60 : 60); F.stop = /arr[eê]t|[ée]chec|jusqu|1er tour rat/.test(cs); }
+  if (mode === 'amrap') F.duree = temps(hdr) || temps(v.replace(/.*amrap/, '')) || 600;
+  if (mode === 'temps') F.cap = temps(hdr);
+  if (mode === 'max') F.fen = temps(hdr);
+  if (mode === 'inter') { const m = (hdr + ' ' + v).match(/(\d+)\s*(?:s|'')?\s*\/\s*(\d+)/); F.on = m ? +m[1] : 20; F.off = m ? +m[2] : 10; if (/tabata/.test(v) && !(+x.sets > 1)) F.tours = 8; }
+  const mr = cs.match(/(?:repos|recup\w*)\s*:?\s*(\d[\d'":.,]*)\s*(min|mn|sec|s)?\b/);
+  F.repos = mr ? (temps(mr[1] + (mr[2] || '')) || (/^\d+$/.test(mr[1]) ? (+mr[1] <= 10 ? +mr[1] * 60 : +mr[1]) : null)) : null;
+  (x.battle.etapes || []).forEach(et => {
+    const r = String(et.reps || '').trim(), rn = norm(r), ech = r.split(/\s*[-–]\s*/).filter(Boolean);
+    const E = { nom: et, lest: kg(et.chargeReco), note: /^\s*(unbroken|ub)\s*\.?\s*$/i.test(et.consigne || '') ? '' : (et.consigne || ''), ub: /unbroken|\bub\b|sans l[aâ]ch|sans poser/.test(norm(et.consigne + ' ' + et.var + ' ' + et.tempo)) };
+    if (ech.length > 1 && ech.every(y => /^\d+$/.test(y))) E.echelle = ech.map(Number);
+    else if (/max/.test(rn)) E.max = true;
+    else if (temps(r) && !/^\d+$/.test(r)) E.tenue = temps(r);
+    else E.reps = parseInt(r, 10) || null;
+    F.etapes.push(E);
+  });
+  F.tours = Math.max(F.tours, ...F.etapes.map(E => E.echelle ? E.echelle.length : 1));
+  return F;
+}
+// ce que dit une étape au tour t
+const quoi = (E, t) => { if (E.echelle) { const n = E.echelle[Math.min(t, E.echelle.length - 1)]; return { n, txt: n + ' ' + nomEtape(E.nom, n) }; }
+  if (E.max) return { max: true, txt: 'max ' + nomEtape(E.nom, 2) };
+  if (E.tenue) return { tenue: E.tenue, txt: duree(E.tenue) + ' ' + nomEtape(E.nom, 1) };
+  return { n: E.reps, txt: (E.reps ? E.reps + ' ' : '') + nomEtape(E.nom, E.reps || 2) }; };
+const TITRE = { temps: 'FOR TIME', emom: 'EMOM', amrap: 'AMRAP', max: 'MAX REPS', inter: 'INTERVALLES' };
+const titre = F => F.mode === 'emom' ? (F.int === 60 ? 'EMOM' : 'EMOM · TOUTES LES ' + duree(F.int)) + ' · ' + F.tours + ' TOURS'
+  : F.mode === 'amrap' ? 'AMRAP · ' + duree(F.duree) : F.mode === 'inter' ? F.on + '/' + F.off + ' · ' + F.tours + ' TOURS'
+  : F.mode === 'max' ? 'MAX REPS' + (F.fen ? ' EN ' + duree(F.fen) : '') + (F.tours > 1 ? ' · ' + F.tours + ' TOURS' : '')
+  : (F.tours > 1 ? F.tours + ' TOURS · ' : '') + 'LE PLUS VITE POSSIBLE' + (F.cap ? ' · MAX ' + duree(F.cap) : '');
+const regle = F => F.mode === 'emom' ? `Toutes les ${F.int === 60 ? 'minutes' : duree(F.int)}, tu enchaînes la liste. Le temps qui reste, c'est ton repos.${F.stop ? ' Un tour raté : c\'est fini.' : ''}`
+  : F.mode === 'amrap' ? `Le plus de tours possible en ${duree(F.duree)}. Tu touches FAIT à chaque exo.`
+  : F.mode === 'inter' ? `${F.on} s d'effort, ${F.off} s de repos, ${F.tours} fois. L'app te guide, tu n'as rien à toucher.`
+  : F.mode === 'max' ? `Le max de reps propres sur chaque exo${F.fen ? ' en ' + duree(F.fen) : ''}, puis tu tapes ton chiffre.`
+  : `Comme en battle : tu enchaînes tout, le plus vite possible.${F.cap ? ' Temps limite ' + duree(F.cap) + '.' : ''}`;
+
+/* ---- le son : son propre moteur (créé au toucher de LANCER : l'iPhone l'exige), même voix OFF ---- */
+let AC = null;
+const bip = (f, d, g = .16, at = 0) => { try { if (!AC) return; const t = AC.currentTime + at, o = AC.createOscillator(), v = AC.createGain();
+  o.type = 'sine'; o.frequency.value = f; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + .008); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(v).connect(AC.destination); o.start(t); o.stop(t + d + .05); } catch (e) {} };
+const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const SON = { top: () => bip(880, .14), go: () => { bip(1320, .5, .22); vib(80); }, fait: () => { bip(1760, .07, .1); vib(25); }, fin: () => { bip(1320, .3, .2); bip(1760, .6, .2, .18); vib([60, 60, 120]); },
+  rate: () => { bip(330, .45, .2); vib([120, 60, 120]); } };
+const parle = t => { try { if (typeof say === 'function') say(t, t, run).catch(() => {}); } catch (e) {} };
+let verrou = null;
+const ecranOn = async () => { try { if (!verrou && 'wakeLock' in navigator && !document.hidden) { verrou = await navigator.wakeLock.request('screen'); verrou.addEventListener('release', () => { verrou = null; }); } } catch (e) {} };
+const ecranOff = () => { try { if (verrou) verrou.release(); } catch (e) {} verrou = null; };
+
+/* ---- le styles ---- */
+const st = document.createElement('style');
+st.textContent = `.btc{border:1px solid rgba(111,168,220,.45);border-left:3px solid #6FA8DC;padding:12px 12px 10px;background:rgba(111,168,220,.05)}
+.btc>label{color:#9FC5E8!important}
+.btc-rg{font:500 12.5px/1.45 var(--f-holo);color:var(--dim);margin:2px 0 10px}
+.btc-l{list-style:none;margin:0;padding:0}.btc-l li{display:flex;align-items:baseline;gap:8px;padding:7px 0;border-top:1px solid var(--line);font:600 15px/1.25 var(--f-holo);color:var(--data)}
+.btc-l li:first-child{border-top:0}.btc-l li em{font:600 10px var(--f-mono);letter-spacing:.12em;color:#9FC5E8;font-style:normal}.btc-l li small{display:block;font:500 11.5px var(--f-holo);color:var(--dim)}
+.btc-l .ub{font:700 8.5px var(--f-mono);letter-spacing:.16em;color:#0b0b0b;background:#f2c14e;padding:2px 5px}
+.btc-go{display:block;width:100%;margin-top:12px;padding:15px;border:0;background:#6FA8DC;color:#06121e;font:800 14px var(--f-holo);letter-spacing:.14em;cursor:pointer}
+.btc-go.ghost{background:transparent;color:#9FC5E8;border:1px solid rgba(111,168,220,.5);padding:11px;font-size:12px}
+.btc-r{margin-top:12px;padding:12px;border:1px solid rgba(29,158,117,.55);background:rgba(29,158,117,.08)}
+.btc-r small{font:600 8.5px var(--f-mono);letter-spacing:.22em;color:var(--dim)}.btc-r b{display:block;font:800 26px/1.15 var(--f-holo);color:var(--data);margin:3px 0}
+.btc-r span{font:500 12px/1.5 var(--f-holo);color:var(--dim)}
+#bt{position:fixed;inset:0;z-index:9000;background:#050607;color:#eef1f4;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 14px);font-family:var(--f-holo);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#bt .bt-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 10px var(--f-mono);letter-spacing:.2em;color:#8a9199}
+#bt .bt-top button{width:44px;height:44px;border:1px solid #2a2f35;background:transparent;color:#eef1f4;font:600 17px var(--f-holo);border-radius:50%;cursor:pointer}
+#bt .bt-k{font:600 10px var(--f-mono);letter-spacing:.22em;color:#8a9199;text-align:center;margin-top:6px}
+#bt .bt-clk{font:800 clamp(64px,22vw,110px)/1 var(--f-holo);text-align:center;letter-spacing:-.02em;margin-top:2px;font-variant-numeric:tabular-nums}
+#bt .bt-clk.repos{color:#6FA8DC}#bt .bt-clk.chaud{color:#f2c14e}
+#bt .bt-dots{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;margin:10px 0 4px;min-height:12px}
+#bt .bt-dots i{width:10px;height:10px;border-radius:50%;background:#23282d}#bt .bt-dots i.ok{background:#1D9E75}#bt .bt-dots i.ko{background:#C0392B}#bt .bt-dots i.cur{background:transparent;box-shadow:inset 0 0 0 2px #eef1f4}
+#bt .bt-main{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;min-height:0}
+#bt .bt-n{font:900 clamp(54px,20vw,96px)/1 var(--f-holo)}#bt .bt-q{font:800 clamp(22px,7vw,34px)/1.1 var(--f-holo);text-transform:uppercase;letter-spacing:.02em;margin-top:4px}
+#bt .bt-x{font:600 12px var(--f-mono);letter-spacing:.14em;color:#9FC5E8;margin-top:8px}#bt .bt-x .ub{color:#0b0b0b;background:#f2c14e;padding:3px 6px;margin-left:6px}
+#bt .bt-nt{font:500 13px var(--f-holo);color:#8a9199;margin-top:6px}
+#bt .bt-ens{font:500 13px var(--f-holo);color:#8a9199;margin:6px 0 10px;text-align:center;min-height:18px}#bt .bt-ens b{color:#cfd5da}
+#bt .bt-go{width:100%;min-height:clamp(120px,26vh,210px);border:0;border-radius:18px;background:#eef1f4;color:#050607;font:900 clamp(30px,10vw,46px) var(--f-holo);letter-spacing:.08em;cursor:pointer;transition:transform .08s}
+#bt .bt-go:active{transform:scale(.97)}#bt .bt-go.bleu{background:#6FA8DC;color:#06121e}#bt .bt-go.rouge{background:#C0392B;color:#fff}#bt .bt-go.sombre{background:#15191d;color:#eef1f4}
+#bt .bt-2{display:flex;gap:8px}#bt .bt-2>button{flex:1}
+#bt .bt-pad{display:flex;align-items:center;justify-content:center;gap:10px;margin:10px 0}
+#bt .bt-pad button{width:58px;height:58px;border-radius:50%;border:1px solid #2a2f35;background:#101418;color:#eef1f4;font:800 20px var(--f-holo)}
+#bt .bt-pad input{width:120px;text-align:center;font:900 54px var(--f-holo);background:transparent;border:0;border-bottom:2px solid #6FA8DC;color:#eef1f4;outline:0}
+#bt .bt-res{font:500 13px/1.7 var(--f-holo);color:#8a9199;margin-top:10px;max-height:28vh;overflow:auto}
+#bt .bt-small{background:transparent;border:1px solid #2a2f35;color:#cfd5da;font:700 12px var(--f-holo);letter-spacing:.14em;padding:13px;border-radius:12px;margin-top:8px;width:100%}`;
+document.head.appendChild(st);
+
+/* ---- le moteur : tout est calculé depuis l'heure (l'écran qui s'éteint ou l'app en arrière-plan ne décalent rien) ---- */
+let B = null, tick = null;   // B : l'état du battle en cours (gardé dans le téléphone à chaque toucher)
+const CLE = x => 'lgcy-battle-' + [String(((S && S.a && S.a.beta) || {}).block || '').replace(/\D/g, ''), ((S && S.a && S.a.beta) || {}).semaine, x.row].join('-');
+const vnow = () => (B.pause ? B.pause : Date.now()) - B.pz;
+const garder = () => { try { if (B) localStorage.setItem(B.cle, JSON.stringify(B, (k, v) => k === '_x' || k === '_e' || k === 'arret' ? undefined : v)); } catch (e) {} };
+const lu = cle => { try { return JSON.parse(localStorage.getItem(cle) || 'null'); } catch (e) { return null; } };
+const etapesDu = t => B.F.etapes.map((E, k) => ({ E, k, q: quoi(E, t) })).filter(o => !(o.q.n === 0));
+
+function lancer(x, e, reprise) {
+  try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (er) {}
+  try { if (typeof sfx !== 'undefined') sfx.init(); } catch (er) {}
+  const F = lire(x);
+  B = reprise || { cle: CLE(x), row: x.row, F, t0: Date.now() + 5000, pz: 0, pause: 0, tour: 0, k: 0, phase: 'prep', splits: [], marks: [], reps: {}, tourT0: 0, fin: null, repos: 0, travail: 0, hold: 0, dit: {} };
+  B.F = F;
+  document.getElementById('bt')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div id="bt" role="dialog" aria-label="Battle"></div>');
+  ecranOn(); clearInterval(tick); tick = setInterval(boucle, 200); boucle(true);
+  B._x = x; B._e = e;
+  if (!reprise) parle(regle(F).split('.')[0] + '.');
+}
+function quitter(garde) {
+  clearInterval(tick); tick = null; ecranOff(); document.getElementById('bt')?.remove();
+  if (!garde && B) { try { localStorage.removeItem(B.cle); } catch (e) {} }
+  B = null; try { renderRun(); } catch (e) {}
+}
+// une fois par seconde au plus : les bips et la voix des dernières secondes
+const annonce = (cle, f) => { if (B.dit[cle]) return; B.dit[cle] = 1; f(); };
+const bipsFin = (reste, cle) => { const r = Math.ceil(reste); if (r <= 3 && r >= 1) annonce(cle + ':' + r, SON.top); if (r === 10) annonce(cle + ':10', () => parle('10 secondes')); };
+
+function boucle(force) {
+  if (!B) return; const F = B.F, now = vnow();
+  if (B.phase === 'prep') { const r = (B.t0 - now) / 1000; bipsFin(r, 'prep'); if (r <= 0) { B.phase = 'go'; B.tourT0 = B.t0; SON.go(); annonce('go', () => parle(F.mode === 'inter' ? 'Effort' : quoiDire())); garder(); } return dessiner(); }
+  if (B.phase === 'fin') return force ? dessiner() : null;
+  const el = (now - B.t0) / 1000;
+  if (B.phase === 'tenue' || B.phase === 'fenetre') { const r = (B.holdFin - now) / 1000; bipsFin(r, 'h' + B.tour + '-' + B.k);
+    if (r <= 0) { if (B.phase === 'tenue') { SON.fait(); suivant(); } else { B.phase = 'combien'; SON.fin(); garder(); } } }
+  if (F.mode === 'emom') {
+    const t = Math.floor(el / F.int), reste = F.int - (el - t * F.int);
+    if (t > B.tour) {   // la minute est finie
+      if (B.phase !== 'attente') { B.marks[B.tour] = false; SON.rate(); parle('Tour raté'); if (F.stop) return finir(); } else B.marks[B.tour] = true;
+      if (t >= F.tours) return finir();
+      B.tour = t; B.k = 0; B.phase = 'go'; B.tourT0 = B.t0 + t * F.int * 1000; SON.go(); parle('Tour ' + (t + 1)); garder();
+    }
+    if (B.tour === F.tours - 1 && B.phase === 'attente') { B.marks[B.tour] = true; return finir(); }
+    bipsFin(reste, 'e' + B.tour); return dessiner();
+  }
+  if (F.mode === 'amrap') { const reste = F.duree - el; if (reste <= 0) return finir(); bipsFin(reste, 'a'); if (Math.ceil(reste) === 60) annonce('a60', () => parle('Une minute')); return dessiner(); }
+  if (F.mode === 'inter') {
+    const per = F.on + F.off, t = Math.floor(el / per), dans = el - t * per;
+    if (t >= F.tours || (t === F.tours - 1 && dans >= F.on)) return finir();   // pas de repos après le dernier effort
+    const on = dans < F.on, reste = on ? F.on - dans : per - dans;
+    if (t !== B.tour || (on ? 'on' : 'off') !== B.phase2) { B.tour = t; B.phase2 = on ? 'on' : 'off'; if (on) { SON.go(); annonce('i' + t, () => parle(quoi(B.F.etapes[t % F.etapes.length] || {}, t).txt || 'Effort')); } else { SON.top(); } }
+    if (reste <= 3.05 && reste > 0) annonce('i' + t + (on ? 'a' : 'b') + Math.ceil(reste), () => bip(on ? 660 : 880, .1));
+    return dessiner();
+  }
+  // temps / max : repos entre les tours, tenues, temps limite
+  if (B.phase === 'repos') { const r = (B.reposFin - now) / 1000; bipsFin(r, 'r' + B.tour); if (r <= 0) { B.phase = 'go'; B.tourT0 = now; SON.go(); parle('Tour ' + (B.tour + 1) + '. ' + quoiDire()); garder(); } return dessiner(); }
+  if (F.mode === 'temps' && F.cap && travail() >= F.cap) { B.cap = true; return finir(); }
+  dessiner();
+}
+const travail = () => (B.travail + (B.phase === 'repos' || B.phase === 'prep' || B.phase === 'fin' ? 0 : (vnow() - B.tourT0))) / 1000;
+const quoiDire = () => { const L = etapesDu(B.tour), o = L[B.k]; return o ? o.q.txt + (o.E.lest ? ', ' + o.E.lest.replace('+', 'plus ').replace(' kg', ' kilos') : '') : ''; };
+
+// FAIT : l'étape suivante (ou le tour suivant, ou la fin)
+function fait() {
+  if (!B) return; const F = B.F, L = etapesDu(B.tour), o = L[B.k];
+  if (B.phase === 'prep') { B.t0 = vnow(); return boucle(); }   // pas besoin d'attendre le compte à rebours
+  if (B.phase === 'repos') { B.reposFin = vnow(); return boucle(); }
+  if (B.phase === 'attente' || B.phase === 'fin' || F.mode === 'inter') return;
+  if (B.phase === 'combien') return;
+  if (o && o.q.tenue && B.phase === 'go') { B.phase = 'tenue'; B.holdFin = vnow() + o.q.tenue * 1000; SON.go(); garder(); return dessiner(); }
+  if (o && (o.q.max || F.mode === 'max') && B.phase === 'go') { if (F.fen) { B.phase = 'fenetre'; B.holdFin = vnow() + F.fen * 1000; SON.go(); garder(); return dessiner(); } B.phase = 'combien'; garder(); return dessiner(); }
+  if (B.phase === 'tenue' || B.phase === 'fenetre') return;
+  SON.fait(); suivant();
+}
+function suivant() {
+  const F = B.F, L = etapesDu(B.tour);
+  B.k++; B.phase = 'go';
+  if (B.k < L.length) { parle(quoiDire()); garder(); return dessiner(); }
+  // tour fini
+  const now = vnow(), dt = (now - B.tourT0) / 1000; B.splits[B.tour] = dt;
+  if (F.mode === 'emom') { B.phase = 'attente'; SON.fin(); parle('Repos'); garder(); return dessiner(); }
+  B.travail += now - B.tourT0; B.tourT0 = now;
+  if (F.mode === 'amrap') { B.tour++; B.k = 0; B.tourT0 = now; parle('Tour ' + (B.tour + 1)); garder(); return dessiner(); }
+  if (B.tour + 1 >= F.tours) return finir();
+  B.tour++; B.k = 0;
+  if (F.repos) { B.phase = 'repos'; B.reposFin = now + F.repos * 1000; SON.fin(); parle('Repos, ' + dit(F.repos)); }
+  else { B.tourT0 = now; SON.go(); parle('Tour ' + (B.tour + 1) + '. ' + quoiDire()); }
+  garder(); dessiner();
+}
+function finir() {
+  const F = B.F, now = vnow();
+  if (F.mode === 'temps' || F.mode === 'max') { if (B.phase === 'go' || B.phase === 'tenue' || B.phase === 'fenetre' || B.phase === 'combien') B.travail += now - B.tourT0; }
+  B.phase = 'fin'; B.fin = score(); SON.fin(); parle('Terminé. ' + B.fin.voix); garder(); dessiner();
+}
+// le score, dans les mots du coach
+function score() {
+  const F = B.F, sp = B.splits.filter(v => v > 0);
+  const tours = sp.length ? 'Tours : ' + sp.map(duree).join(' · ') : '';
+  if (F.mode === 'emom') { const ok = B.marks.filter(Boolean).length, tot = F.tours;
+    return { score: ok + '/' + tot + ' tours', num: ok, voix: ok + ' tours sur ' + tot, detail: B.marks.map((m, i) => 'T' + (i + 1) + ' ' + (m ? '✓' + (B.splits[i] ? ' ' + duree(B.splits[i]) : '') : '✕')).join(' · ') }; }
+  if (F.mode === 'amrap') { const L = etapesDu(B.tour), part = L.slice(0, B.k).reduce((s, o) => s + (o.q.n || 0), 0);
+    const tt = B.tour + ' tour' + (B.tour > 1 ? 's' : '');
+    return { score: tt + (part ? ' + ' + part + ' reps' : ''), num: B.tour, voix: tt + (part ? ' et ' + part + ' répétitions' : ''), detail: tours }; }
+  if (F.mode === 'inter') return { score: F.tours + ' × ' + F.on + '/' + F.off, num: '', voix: 'bien joué', detail: '' };
+  if (F.mode === 'max') { const tot = Object.values(B.reps).reduce((s, v) => s + (+v || 0), 0);
+    const det = Object.keys(B.reps).map(k => { const [t, i] = k.split(':'); const E = F.etapes[+i]; return (F.tours > 1 ? 'T' + (+t + 1) + ' ' : '') + nomEtape(E.nom, 2) + ' ' + B.reps[k]; }).join(' · ');
+    return { score: tot + ' reps', num: tot, voix: tot + ' répétitions', detail: det }; }
+  const t = B.travail / 1000;
+  if (B.cap) { const L = etapesDu(B.tour); return { score: 'Temps limite · ' + B.tour + ' tour' + (B.tour > 1 ? 's' : '') + ' + ' + B.k + ' exo' + (B.k > 1 ? 's' : ''), num: '', voix: 'temps limite', detail: tours }; }
+  return { score: duree(t), num: '', voix: dit(t), detail: (F.repos ? 'Sans les repos. ' : '') + tours };
+}
+
+/* ---- l'écran ---- */
+function dessiner() {
+  const el = document.getElementById('bt'); if (!el || !B) return; const F = B.F, now = vnow();
+  const top = `<div class="bt-top"><button type="button" data-a="x" aria-label="Arrêter">✕</button><span>${esc(TITRE[F.mode])}${F.mode !== 'amrap' && F.tours > 1 && B.phase !== 'fin' ? ' · TOUR ' + Math.min(B.tour + 1, F.tours) + '/' + F.tours : F.mode === 'amrap' && B.phase !== 'prep' && B.phase !== 'fin' ? ' · TOUR ' + (B.tour + 1) : ''}</span><button type="button" data-a="p" aria-label="${B.pause ? 'Reprendre' : 'Pause'}">${B.pause ? '▶' : 'II'}</button></div>`;
+  const dots = F.tours > 1 && F.tours <= 40 && F.mode !== 'amrap' ? `<div class="bt-dots">${Array.from({ length: F.tours }, (_, i) => `<i class="${F.mode === 'emom' ? (B.marks[i] === true || (i === B.tour && B.phase === 'attente') ? 'ok' : B.marks[i] === false ? 'ko' : i === B.tour ? 'cur' : '') : i < B.tour || (B.phase === 'fin' && B.splits[i]) ? 'ok' : i === B.tour ? 'cur' : ''}"></i>`).join('')}</div>` : '<div class="bt-dots"></div>';
+  if (B.arret) { el.innerHTML = top + `<div class="bt-main"><div class="bt-q">ON ARRÊTE ?</div><div class="bt-nt">Ce que tu as fait est gardé.</div></div><div class="bt-2"><button type="button" class="bt-go sombre" data-a="non">NON</button><button type="button" class="bt-go rouge" data-a="stop">ARRÊTER</button></div><button type="button" class="bt-small" data-a="jeter">TOUT EFFACER ET QUITTER</button>`; return; }
+  if (B.phase === 'fin') { const R = B.fin || score();
+    el.innerHTML = `<div class="bt-top" style="justify-content:center;min-height:44px"><span>${esc(TITRE[F.mode])}</span></div>` + `<div class="bt-main"><div class="bt-k">BATTLE TERMINÉ</div><div class="bt-n" style="font-size:clamp(40px,13vw,64px);margin-top:8px">${esc(R.score)}</div>${R.detail ? `<div class="bt-res">${esc(R.detail)}</div>` : ''}</div><button type="button" class="bt-go" data-a="ok">VALIDER</button>`; return; }
+  let clk = '', k = '', cls = '', main = '', ens = '', bouton = '';
+  const L = etapesDu(B.tour), o = L[B.k], apres = L[B.k + 1] || (B.tour + 1 < F.tours || F.mode === 'amrap' ? etapesDu(B.tour + 1)[0] : null);
+  const carte = (o, petit) => o ? `<div class="bt-n">${o.q.max ? 'MAX' : o.q.tenue ? duree(o.q.tenue) : o.q.n || ''}</div><div class="bt-q">${esc(nomEtape(o.E.nom, o.q.n || 2))}</div>${o.E.lest || o.E.ub ? `<div class="bt-x">${esc(o.E.lest)}${o.E.ub ? '<span class="ub">UNBROKEN</span>' : ''}</div>` : ''}${o.E.note && !petit ? `<div class="bt-nt">${esc(o.E.note)}</div>` : ''}` : '';
+  if (B.phase === 'prep') { clk = Math.max(0, Math.ceil((B.t0 - now) / 1000)); k = 'PRÊT ?'; main = `<div class="bt-k">EN PREMIER</div>` + carte(L[0]); bouton = `<button type="button" class="bt-go bleu" data-a="f">GO</button>`; }
+  else if (F.mode === 'inter') { const per = F.on + F.off, el2 = (now - B.t0) / 1000, dans = el2 - B.tour * per, on = dans < F.on, E = F.etapes[B.tour % Math.max(1, F.etapes.length)];
+    clk = mmss(on ? F.on - dans : per - dans); cls = on ? '' : 'repos'; k = on ? 'EFFORT' : 'REPOS';
+    main = E ? (on ? '' : '<div class="bt-k">ENSUITE</div>') + carte({ E, q: quoi(on ? E : (F.etapes[(B.tour + 1) % F.etapes.length] || E), B.tour) }) : '';
+    bouton = `<div class="bt-go sombre" style="display:flex;align-items:center;justify-content:center">${on ? 'À FOND' : 'RESPIRE'}</div>`; }
+  else if (B.phase === 'repos') { const r = (B.reposFin - now) / 1000; clk = mmss(r); cls = 'repos'; k = 'REPOS · TOUR ' + (B.tour + 1) + ' ENSUITE'; main = `<div class="bt-k">PROCHAIN</div>` + carte(L[0]); bouton = `<button type="button" class="bt-go bleu" data-a="f">J'Y VAIS</button>`; }
+  else if (B.phase === 'combien') { const cle = B.tour + ':' + (o ? o.k : 0), v = B.reps[cle] != null ? B.reps[cle] : (o && o.q.n) || '';
+    k = 'COMBIEN DE REPS ?'; clk = F.mode === 'max' ? '' : mmss(travail()); main = `<div class="bt-q">${esc(o ? nomEtape(o.E.nom, 2) : '')}</div><div class="bt-pad"><button type="button" data-a="m">−</button><input id="bt-in" inputmode="numeric" placeholder="0" value="${esc(v)}" aria-label="Reps faites"><button type="button" data-a="pl">+</button></div>`;
+    bouton = `<button type="button" class="bt-go" data-a="val">VALIDER</button>`; }
+  else {
+    if (F.mode === 'emom') { const el2 = (now - B.t0) / 1000, reste = F.int - (el2 - B.tour * F.int); clk = mmss(reste); cls = reste <= 10 ? 'chaud' : B.phase === 'attente' ? 'repos' : ''; k = B.phase === 'attente' ? 'REPOS JUSQU\'AU TOUR SUIVANT' : 'RESTE DANS LA MINUTE'.replace('LA MINUTE', F.int === 60 ? 'LA MINUTE' : 'LE TOUR'); }
+    else if (F.mode === 'amrap') { const reste = F.duree - (now - B.t0) / 1000; clk = mmss(reste); cls = reste <= 10 ? 'chaud' : ''; k = 'IL RESTE'; }
+    else { clk = mmss(travail()); k = F.cap ? 'TEMPS · LIMITE ' + duree(F.cap) : F.mode === 'max' ? 'TEMPS' : 'TON TEMPS'; }
+    if (B.phase === 'attente') { main = `<div class="bt-k">TOUR ${B.tour + 1} FAIT EN ${duree(B.splits[B.tour] || 0)}</div>` + (B.tour + 1 < F.tours ? `<div class="bt-k" style="margin-top:14px">ENSUITE</div>` + carte(etapesDu(B.tour + 1)[0], true) : ''); bouton = `<div class="bt-go sombre" style="display:flex;align-items:center;justify-content:center">RESPIRE</div>`; }
+    else if (B.phase === 'tenue' || B.phase === 'fenetre') { const r = (B.holdFin - now) / 1000; main = carte(o); bouton = `<div class="bt-go bleu" style="display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums">${mmss(r)}</div>`; }
+    else { main = carte(o); bouton = `<button type="button" class="bt-go" data-a="f">${o && o.q.tenue ? 'GO' : o && (o.q.max || F.mode === 'max') ? (F.fen ? 'GO' : 'FINI') : 'FAIT'}</button>`; }
+    ens = apres && B.phase !== 'attente' ? `ensuite : <b>${esc(apres.q.txt)}</b>${apres.E.lest ? ' ' + esc(apres.E.lest) : ''}` : '';
+  }
+  // on ne réécrit que ce qui change (le pavé des reps garde le clavier)
+  const html = top + `<div class="bt-k">${esc(k)}</div><div class="bt-clk ${cls}">${clk}</div>${dots}<div class="bt-main">${main}</div><div class="bt-ens">${ens}</div>${bouton}`;
+  if (B.phase === 'combien' && el.querySelector('#bt-in')) { el.querySelector('.bt-top').outerHTML = top; return; }
+  if (el._h !== html) { el._h = html; el.innerHTML = html; }
+}
+
+document.addEventListener('click', ev => {
+  const a = ev.target.closest && ev.target.closest('#bt [data-a]'); if (!a || !B) return;
+  const d = a.dataset.a, now = Date.now();
+  if (d === 'f') return fait();
+  if (d === 'p') { if (B.pause) { B.pz += now - B.pause; B.pause = 0; } else B.pause = now; garder(); return dessiner(); }
+  if (d === 'x') { B.arret = true; if (!B.pause) { B.pause = now; B.pauseAuto = true; } return dessiner(); }
+  if (d === 'non') { B.arret = false; if (B.pauseAuto) { B.pz += now - B.pause; B.pause = 0; B.pauseAuto = false; } return dessiner(); }
+  if (d === 'stop') { B.arret = false; if (B.pause) { B.pz += now - B.pause; B.pause = 0; } return finir(); }
+  if (d === 'jeter') { if (B._e) { delete B._e.bt; } return quitter(false); }
+  if (d === 'm' || d === 'pl') { const i = document.getElementById('bt-in'); i.value = Math.max(0, (parseInt(i.value, 10) || 0) + (d === 'm' ? -1 : 1)); return; }
+  if (d === 'val') { const i = document.getElementById('bt-in'), o = etapesDu(B.tour)[B.k]; B.reps[B.tour + ':' + (o ? o.k : 0)] = Math.max(0, parseInt(i.value, 10) || 0); SON.fait(); B.phase = 'go'; return suivant(); }
+  if (d === 'ok') { const e = B._e, R = B.fin || score();
+    if (e) { e.bt = { score: R.score, num: R.num, detail: R.detail, mode: B.F.mode, le: Date.now() };
+      if (!String(e.note || '').trim() || e.noteAuto) { e.note = 'Battle : ' + R.score + (R.detail ? ' (' + R.detail + ')' : ''); e.noteAuto = true; } }
+    try { window.betaGarderSeance && window.betaGarderSeance(); } catch (er) {}
+    return quitter(false); }
+});
+
+/* ---- dans la séance : la carte du battle à la place de l'exercice ---- */
+{ const o = renderRun; renderRun = function () {
+  const r = o.apply(this, arguments);
+  try {
+    const x = S.s.exos[S.i], e = S.ex[S.i], body = document.getElementById('r-body'); if (!x || !x.battle || !body) return r;
+    const F = lire(x);
+    const bf = document.getElementById('r-film'); if (bf) { bf.hidden = true; bf.style.display = 'none'; }
+    const kick = body.querySelector('.kicker'), nm = body.querySelector('.exoname'); if (kick) kick.textContent = 'BATTLE'; if (nm) nm.textContent = TITRE[F.mode];
+    body.querySelectorAll('.exovar,.presc,.beta-prev,#r-tent,.ec-zone,.ec-c,.tent-btn').forEach(n => { n.hidden = true; n.style.display = 'none'; });
+    const ch = document.getElementById('r-c') || document.getElementById('f-chg'); if (ch && ch.closest('.blk')) ch.closest('.blk').style.display = 'none';
+    const r2 = document.getElementById('f-rpe2'); if (r2 && r2.closest('.blk')) r2.closest('.blk').style.display = 'none';
+    const r1 = document.getElementById('f-rpe1'), lb = r1 && r1.closest('.blk') && r1.closest('.blk').querySelector('label'); if (lb) lb.textContent = 'Ressenti du battle (RPE)';
+    const sauve = lu(CLE(x)), enCours = sauve && Date.now() - (sauve.t0 || 0) < 4 * 3600e3;
+    const liste = F.etapes.map(E => { const q = quoi(E, 0), n = E.echelle ? E.echelle.join('-') : q.max ? 'MAX' : q.tenue ? duree(q.tenue) : (q.n || '');
+      return `<li><b style="min-width:2.6em">${esc(n)}</b><div style="flex:1">${esc(nomEtape(E.nom, E.echelle ? 2 : (q.n || 2)))} ${E.lest ? `<em>${esc(E.lest)}</em>` : ''} ${E.ub ? '<span class="ub">UNBROKEN</span>' : ''}${E.note ? `<small>${esc(E.note)}</small>` : ''}</div></li>`; }).join('');
+    const res = e.bt ? `<div class="btc-r"><small>TON BATTLE</small><b>${esc(e.bt.score)}</b>${e.bt.detail ? `<span>${esc(e.bt.detail)}</span>` : ''}</div>` : '';
+    const anc = r1 && r1.closest('.blk'); if (!anc) return r;
+    anc.insertAdjacentHTML('beforebegin', `<div class="blk btc" id="btc"><label>${esc(titre(F))}</label><div class="btc-rg">${esc(regle(F))}${F.repos ? ' Repos ' + esc(duree(F.repos)) + ' entre les tours.' : ''}</div>
+      <ul class="btc-l">${liste || '<li>Mets les exos juste sous la ligne « battle » dans ton Sheet.</li>'}</ul>${res}
+      ${enCours ? `<button type="button" class="btc-go" data-bt="reprendre">REPRENDRE LE BATTLE</button><button type="button" class="btc-go ghost" data-bt="go">RECOMMENCER</button>`
+        : `<button type="button" class="btc-go${e.bt ? ' ghost' : ''}" data-bt="go">${e.bt ? 'LE REFAIRE' : 'LANCER LE BATTLE'}</button>`}</div>`);
+    document.getElementById('btc').onclick = ev => { const b = ev.target.closest('[data-bt]'); if (!b || !F.etapes.length) return;
+      if (b.dataset.bt === 'reprendre') { const sv = lu(CLE(x)); return lancer(x, e, sv); }
+      lancer(x, e, null); };
+    const cap = document.querySelector('#cap .dec');
+    if (cap) setTimeout(() => { if (cap.isConnected) decode(cap, e.bt ? 'Battle fait : ' + e.bt.score + '. Donne ton ressenti.' : regle(F)); }, 760);
+  } catch (er) { console.error('bêta : battle', er); }
+  return r;
+}; }
+
+/* ---- l'envoi : le score et le RPE sur la ligne « battle » du Sheet ---- */
+{ const env0 = window.betaEnvoyer; window.betaEnvoyer = function (SS) {
+  const bts = [];
+  try { SS.s.exos.forEach((x, i) => { if (!x.battle) return; const e = SS.ex[i] || (SS.ex[i] = {});
+    if (e.rpe1 && !e.rpeLast) e.rpeLast = e.rpe1;
+    e.charge = ''; if (e.bt) { bts.push({ row: x.row, score: e.bt.score, detail: e.bt.detail || '' }); } }); } catch (er) {}
+  const api0 = window.betaApi;
+  if (bts.length) window.betaApi = p => { window.betaApi = api0;
+    try { if (p && p.action === 'save' && Array.isArray(p.entries)) bts.forEach(b => { const en = p.entries.find(y => y.row === b.row); if (en) { en.score = b.score; en.scoreDetail = b.detail; } }); } catch (er) {}
+    return api0(p); };
+  try { return env0.apply(this, arguments); } finally { window.betaApi = api0; } }; }
+
+{ const f0 = finRun; finRun = function () {
+  const r = f0.apply(this, arguments);
+  try { const rows = document.querySelectorAll('#run .recap > div');
+    S.s.exos.forEach((x, k) => { if (!x.battle || !rows[k]) return; const e = S.ex[k] || {}, sp = rows[k].querySelectorAll('span'), F = lire(x);
+      if (sp[0]) sp[0].textContent = 'Battle · ' + TITRE[F.mode].toLowerCase().replace('for time', 'for time');
+      if (sp[1]) { sp[1].textContent = e.bt ? e.bt.score : 'pas fait'; sp[1].className = e.bt ? 'g' : ''; } }); } catch (er) {}
+  return r;
+}; }
+
+// l'écran revient (téléphone rallumé) : le chrono se recale tout seul ; l'écran reste allumé
+document.addEventListener('visibilitychange', () => { if (!document.hidden && B) { ecranOn(); boucle(true); } });
+})();
+
 </script>
 <script>
 /* ════════════ LEGACY · BÊTA — tes données, calculées dans l'app à partir de ta fiche en direct ════════════
@@ -15773,6 +16118,26 @@ const cle = l => [l.nom, l.var, l.tempo, Number(l.sets), l.repsTxt].join('|');
 // (20/10) échec sur une série : la ligne compte pour ses séries RÉUSSIES (commentaire « Échec … » du Sheet), chacune à son format
 const reussies = l => l.echec && Array.isArray(l.echec.groupes) ? l.echec.groupes.map(g => Object.assign({}, l, { sets: g.n, reps: g.reps, repsTxt: String(g.reps), charge: g.kg, echec: null })) : [l];
 const cleDe = (nom, v, tempo, sets, reps) => [nom, v, tempo, Number(sets), reps].join('|');
+// (11/12, coach) LES BATTLES : une ligne « battle … » (code R, dans la variante) = l'en-tête ; les lignes collées JUSTE EN DESSOUS
+// = l'enchaînement, jusqu'à une ligne vide, le battle suivant ou la fin de la séance
+/* (13/12, coach) LES BATTLES : en test pour Mamadou seulement (prénom du registre, en minuscules). Pour les autres,
+   une ligne « battle » reste une ligne normale : rien ne change. Pour l'ouvrir à quelqu'un d'autre : ajouter son prénom ici. */
+const BATTLE_POUR = ['mamadou'];
+let battleOn = false;
+const estBattle = l => battleOn && /\bbattle\b/i.test(String(l.var || '') + ' ' + String(l.nom || ''));
+const sousBattle = lignes => { const sb = new Set(); let dans = false, der = 0;
+  [...lignes].filter(l => l.sets).sort((a, b) => a.row - b.row).forEach(l => {
+    if (estBattle(l)) { dans = true; der = l.row; return; }
+    if (dans && l.row === der + 1) { sb.add(l.row); der = l.row; } else dans = false; });
+  return sb; };
+const grouperBattles = ex => { const out = []; let h = null;
+  ex.forEach(x => {
+    if (estBattle(x)) { h = Object.assign(x, { battle: { etapes: [] } }); out.push(h); return; }
+    const et = h ? h.battle.etapes : [], der = h ? (et.length ? et[et.length - 1].row : h.row) : -9;
+    if (h && x.row === der + 1) { et.push({ code: x.code, nom: x.nom, var: x.var, tempo: x.tempo, sets: x.sets, reps: x.reps, chargeReco: x.chargeReco, consigne: x.consigne, row: x.row }); return; }
+    h = null; out.push(x); });
+  return out; };
+window.betaEstBattle = estBattle;
 const faite = se => se.lignes.some(l => rpe(l));
 const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100;
 const iso = d => d.toISOString().slice(0, 10);
@@ -15781,6 +16146,7 @@ const kgTxt = c => `+${String(Number(c))} kg`.replace('.', ',');
 const blocNum = k => Number(String(k).split('-')[0]), semNum = k => Number(String(k).split('-')[1]);
 
 window.betaConstruire = function (fiche, prog, prenom) {
+  battleOn = BATTLE_POUR.includes(String(prenom || '').trim().toLowerCase());
   const ws = JSON.parse(JSON.stringify(fiche.semaines || {})), keys = Object.keys(ws), blocs = fiche.blocs || {};
   const parDate = (a, b) => (ws[a].date || '').localeCompare(ws[b].date || '');
   // la semaine en cours : celle que le serveur donne à l'app actuelle (même règle : début du bloc + durée)
@@ -15837,15 +16203,15 @@ window.betaConstruire = function (fiche, prog, prenom) {
   }));
   // la semaine qui vient : les rendez-vous
   const cb = blocNum(cur), rc = [], vus2 = new Set(), avant = keys.filter(k => (ws[k].date || '') < LUNDI);
-  ws[cur].seances.forEach(se => se.lignes.forEach(l => {
-    if (!l.sets || !l.repsTxt) return;
+  ws[cur].seances.forEach(se => { const sb = sousBattle(se.lignes); se.lignes.forEach(l => {
+    if (!l.sets || !l.repsTxt || estBattle(l) || sb.has(l.row)) return;
     const k = cle(l); if (vus2.has(k)) return; vus2.add(k);
     const h = histo(k, avant); if (!h.length) return;
     const blk = h.filter(x => blocNum(x.k) === cb), delta = blk.length > 1 ? r2(h[h.length - 1].c - blk[0].c) : 0;
     rc.push({ jour: se.jour, exo: exoN(l), nom: l.nom !== 'renfo' ? l.nom : l.var, s: fmt(l), hist: h.slice(-6).map(x => x.c),
       last: h[h.length - 1].c, rpe: h[h.length - 1].r, best: Math.max(...h.map(x => x.c)), n: h.length, delta,
       score: (MAIN.includes(l.nom) ? 3 : 0) + (h[h.length - 1].r <= 7 ? 2 : 0) + (delta > 0 ? 1 : 0) + (h.length > 1 ? 1 : 0), o: ORDER[se.jour] ?? 9 });
-  }));
+  }); });
   const rdv = [], jours = new Set();
   [...rc].sort((a, b) => b.score - a.score).forEach(x => {
     if (rdv.length >= 3 || jours.has(x.jour) || rdv.some(r => r.nom === x.nom)) return;
@@ -15887,16 +16253,16 @@ window.betaConstruire = function (fiche, prog, prenom) {
       ex.push(x);
     });
     const rows = ex.map(e => e.row), m = idxParJour.find(s => s.rows.some(r => rows.includes(r)));
-    seances.push({ jour: se.jour, exos: ex, idx: m ? m.idx : si, difficulte: se.difficulte || '' });
+    seances.push({ jour: se.jour, exos: grouperBattles(ex), idx: m ? m.idx : si, difficulte: se.difficulte || '' });
   });
   // toutes les semaines du bloc en cours (état de chaque séance, pour l'accueil)
   const semaines = keys.filter(k => blocNum(k) === cb).sort((a, b) => semNum(a) - semNum(b)).map(k => ({ n: semNum(k), date: ws[k].date,
-    seances: ws[k].seances.map(se => { const lg = se.lignes.filter(l => l.sets); if (!lg.length) return null; const rem = lg.filter(l => rpe(l)).length;
+    seances: ws[k].seances.map(se => { const sb = sousBattle(se.lignes), lg = se.lignes.filter(l => l.sets && !sb.has(l.row)); if (!lg.length) return null; const rem = lg.filter(l => rpe(l)).length;
       return { jour: se.jour, etat: (String(se.difficulte || '').trim() || rem === lg.length) ? 'faite' : rem ? 'encours' : 'vide', remplis: rem, total: lg.length,
         exos: lg.map(l => ({ code: l.code, nom: l.nom, var: l.var, tempo: l.tempo, s: fmt(l) })) }; }).filter(Boolean) }));
   // le cycle du bloc (bande-annonce et fin de bloc)
   const kb = keys.filter(k => blocNum(k) === cb).sort((a, b) => semNum(a) - semNum(b)), kp = keys.filter(k => blocNum(k) === cb - 1);
-  const exosDe = ks => { const o = {}; ks.forEach(k => ws[k].seances.forEach(se => se.lignes.forEach(l => { if (l.sets) (o[exoN(l)] = o[exoN(l)] || new Set()).add(fmt(l)); }))); return o; };
+  const exosDe = ks => { const o = {}; ks.forEach(k => ws[k].seances.forEach(se => { const sb = sousBattle(se.lignes); se.lignes.forEach(l => { if (l.sets && !estBattle(l) && !sb.has(l.row)) (o[exoN(l)] = o[exoN(l)] || new Set()).add(fmt(l)); }); })); return o; };
   const ecur = exosDe(kb.slice(0, 1).length ? kb.slice(0, 1) : kb), eprev = exosDe(kp);
   const principaux = Object.entries(ecur).filter(([n]) => ['squat', 'pull', 'dips', 'muscle'].includes(n.split(' ')[0])).map(([nom, fs]) => ({ nom, formats: [...fs].sort() }));
   const nouveaux = Object.keys(eprev).length ? Object.keys(ecur).filter(n => !(n in eprev)).slice(0, 6) : [], retires = Object.keys(eprev).filter(n => !(n in ecur)).slice(0, 6);
@@ -15908,7 +16274,7 @@ window.betaConstruire = function (fiche, prog, prenom) {
       if (!se.lignes.length) return; prevues++; if (faite(se)) faites++;
       se.lignes.forEach(l => {
         if (l.e1rm && MAIN.includes(l.nom) && !l.var) { const pp = prog_[l.nom] || (prog_[l.nom] = [l.e1rm, l.e1rm]); pp[1] = l.e1rm; }
-        reussies(l).forEach(l => { if (l.sets && l.charge !== null && l.charge !== undefined && rpe(l)) {
+        reussies(l).forEach(l => { if (l.sets && !estBattle(l) && l.charge !== null && l.charge !== undefined && rpe(l)) {
           const h = histo(cle(l), keys.filter(x => (ws[x].date || '') < (ws[k].date || '')));
           if (h.length && l.charge > Math.max(...h.map(x => x.c))) recs.push({ exo: exoN(l), s: fmt(l), c: l.charge, avant: Math.max(...h.map(x => x.c)) });
         } });
@@ -15920,7 +16286,7 @@ window.betaConstruire = function (fiche, prog, prenom) {
   const cycle = { bloc: cb, duree, debut, fin: debut ? plusJours(debut, 7 * duree - 1) : null, spw, principaux, nouveaux, retires, faites, prevues, nrec: recs.length,
     recs: Object.values(meilleur).sort((a, b) => (b.c - b.avant) - (a.c - a.avant)).slice(0, 5),
     prog: Object.entries(prog_).map(([nom, v]) => ({ nom, d: Math.round(v[0]), f: Math.round(v[1]) })) };
-  const plan = ws[cur].seances.filter(se => se.lignes.length).map(se => ({ jour: se.jour, exos: se.lignes.filter(l => l.sets).map(l => [l.nom !== 'renfo' ? exoN(l) : l.var, fmt(l)]).slice(0, 6) }));
+  const plan = ws[cur].seances.filter(se => se.lignes.length).map(se => ({ jour: se.jour, exos: (sb => se.lignes.filter(l => l.sets && !sb.has(l.row)))(sousBattle(se.lignes)).map(l => [l.nom !== 'renfo' ? exoN(l) : l.var, fmt(l)]).slice(0, 6) }));
   const total = keys.filter(k => (ws[k].date || '') < LUNDI).reduce((t, k) => t + ws[k].seances.filter(faite).length, 0);
   // les vrais records (Tableau de PR, variante Standard) des 4 mouvements du labo
   const NOMS = { squat: 'squat', dips: 'dips', traction: 'pull up', mu: 'muscle up' }, vrais = {};
