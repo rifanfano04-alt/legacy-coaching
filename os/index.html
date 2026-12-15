@@ -5130,7 +5130,7 @@ function openRun(j) {
   $("#brief").hidden = true; $("#home").hidden = true; $("#run").hidden = false; $("#rnav").hidden = false; window.scrollTo(0, 0);
   $("#lexTap").hidden = false; $("#lexTap").classList.add("hint"); setTimeout(() => $("#lexTap").classList.remove("hint"), 9000);
   S.checkin = null; CI = null; sfx.unfold(); renderCheckin();
-  say(`Séance du ${s.jour.toLowerCase()}, ${s.exos.length} exercices. Ça va aujourd'hui ?`, `Séance du ${s.jour.toLowerCase()} · ${s.exos.length} exercices. Ça va aujourd'hui ?`, run).catch(() => {});
+  say(`Séance du ${s.jour.toLowerCase()}, ${s.exos.length} exercice${s.exos.length > 1 ? 's' : ''}. Ça va aujourd'hui ?`, `Séance du ${s.jour.toLowerCase()} · ${s.exos.length} exercice${s.exos.length > 1 ? 's' : ''}. Ça va aujourd'hui ?`, run).catch(() => {});
 }
 function closeRun() { lexFermer(); $("#run").hidden = true; $("#rnav").hidden = true; S = null; openHome(); }
 
@@ -15786,7 +15786,10 @@ const temps = t => { t = norm(t).replace(/\s+/g, '').replace(',', '.').replace(/
 const NOMS = { 'muscle up': ['muscle-up', 'muscle-ups'], 'pull up': ['traction', 'tractions'], dips: ['dips', 'dips'], squat: ['squat', 'squats'] };
 const nomEtape = (et, n) => { const base = et.nom === 'renfo' ? (et.var || 'exercice') : ((NOMS[et.nom] || [et.nom, et.nom])[n > 1 ? 1 : 0] + (et.var ? ' ' + et.var : ''));
   return String(base).trim(); };
-const kg = v => { const n = Number(v); return v !== null && v !== '' && !isNaN(n) && n > 0 ? '+' + String(n).replace('.', ',') + ' kg' : ''; };
+/* (15/12) charge arrondie à ce qui se charge, comme dans le reste de l'app : lest à 1,25 près (« +5 kg »), squat = barre totale à 2,5 près, sans « + » (« 50 kg ») */
+const kg = (v, et) => { const n = Number(v); if (v === null || v === '' || isNaN(n) || n <= 0) return '';
+  const sq = !!et && (et.nom === 'squat' || String(et.code || '').toUpperCase() === 'S'), p = sq ? 2.5 : 1.25, r = Math.round(Math.round(n / p) * p * 100) / 100;
+  return r > 0 ? (sq ? '' : '+') + String(r).replace('.', ',') + ' kg' : ''; };
 
 /* ---- le format, lu dans le Sheet ---- */
 function lire(x) {
@@ -15803,7 +15806,7 @@ function lire(x) {
   F.repos = mr ? (temps(mr[1] + (mr[2] || '')) || (/^\d+$/.test(mr[1]) ? (+mr[1] <= 10 ? +mr[1] * 60 : +mr[1]) : null)) : null;
   (x.battle.etapes || []).forEach(et => {
     const r = String(et.reps || '').trim(), rn = norm(r), ech = r.split(/\s*[-–]\s*/).filter(Boolean);
-    const E = { nom: et, lest: kg(et.chargeReco), note: /^\s*(unbroken|ub)\s*\.?\s*$/i.test(et.consigne || '') ? '' : (et.consigne || ''), ub: /unbroken|\bub\b|sans l[aâ]ch|sans poser/.test(norm(et.consigne + ' ' + et.var + ' ' + et.tempo)) };
+    const E = { nom: et, lest: kg(et.chargeReco, et), note: /^\s*(unbroken|ub)\s*\.?\s*$/i.test(et.consigne || '') ? '' : (et.consigne || ''), ub: /unbroken|\bub\b|sans l[aâ]ch|sans poser/.test(norm(et.consigne + ' ' + et.var + ' ' + et.tempo)) };
     if (ech.length > 1 && ech.every(y => /^\d+$/.test(y))) E.echelle = ech.map(Number);
     else if (/max/.test(rn)) E.max = true;
     else if (temps(r) && !/^\d+$/.test(r)) E.tenue = temps(r);
