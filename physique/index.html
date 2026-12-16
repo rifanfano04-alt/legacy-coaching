@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Évoluer physiquement · LEGACY</title>
+<meta name="claude:search" content="Page infinie à explorer autour d'une vidéo : fond noir à points blancs, grand logo en arrière-plan et, tout autour de la vidéo, les grandes idées reliées par des câbles comme un feuillage. On zoome, on se déplace et on lit les principes d'entraînement, de nutrition, les pièges à éviter et des photos avant / après. Ressemble à une carte mentale ou à un tableau infini façon Figma.">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="La vidéo « Comment évoluer physiquement grâce au street lifting » et, tout autour, ses grandes idées : entraînement, nutrition, pièges et résultats.">
+<link rel="icon" href="../favicon.svg">
+<link rel="canonical" href="https://rifanfano04-alt.github.io/legacy-coaching/physique/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rifanfano04-alt.github.io/legacy-coaching/physique/">
+<meta property="og:title" content="Évoluer physiquement · LEGACY">
+<meta property="og:description" content="La vidéo « Comment évoluer physiquement grâce au street lifting » et, tout autour, ses grandes idées : entraînement, nutrition, pièges et résultats.">
+<meta property="og:image" content="https://rifanfano04-alt.github.io/legacy-coaching/physique/poster.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<canvas id="pts" aria-hidden="true"></canvas>
+<div id="scene" aria-label="Carte de la vidéo : glisse pour te déplacer, zoome pour lire">
+  <div id="monde">
+    <svg id="logo" viewBox="0 0 884 1510" aria-hidden="true"><path fill-rule="evenodd" d="M440 1 L559 323 L559 339 L522 367 L524 494 L611 453 L630 415 L642 406 L878 318 L883 324 L729 508 L436 662 L164 521 L1 325 L250 411 L268 452 L358 497 L359 367 L323 338 L322 322Z M868 500 L875 502 L875 697 L684 802 L684 1265 L507 1509 L508 882 L426 922 L354 878 L354 702 L363 700 L428 737 L440 736Z M35 505 L214 627 L216 983 L434 1122 L433 1508 L244 1246 L34 1098Z"/></svg>
+    <svg id="cables" aria-hidden="true"></svg>
+    <div class="video" id="video">
+      <button class="voile" id="voile" aria-label="Lire la vidéo"><i class="lire"><svg viewBox="0 0 24 24"><path d="M6 3.5v17L20 12z"/></svg>Regarder · 9 min 40</i></button>
+    </div>
+  </div>
+</div>
+<header>
+  <svg viewBox="0 0 884 1510" aria-hidden="true"><path fill-rule="evenodd" d="M440 1 L559 323 L559 339 L522 367 L524 494 L611 453 L630 415 L642 406 L878 318 L883 324 L729 508 L436 662 L164 521 L1 325 L250 411 L268 452 L358 497 L359 367 L323 338 L322 322Z M868 500 L875 502 L875 697 L684 802 L684 1265 L507 1509 L508 882 L426 922 L354 878 L354 702 L363 700 L428 737 L440 736Z M35 505 L214 627 L216 983 L434 1122 L433 1508 L244 1246 L34 1098Z"/></svg>
+  <div><b>Évoluer physiquement</b><span>grâce au street lifting</span></div>
+</header>
+<div class="outils">
+  <button class="moins" id="moins" aria-label="Dézoomer">−</button>
+  <button class="plus" id="plus" aria-label="Zoomer">+</button>
+  <button class="txt" id="tout" aria-label="Tout voir">Tout voir</button>
+</div>
+<nav id="aller" aria-label="Aller à"></nav>
+<p id="aide">Molette pour zoomer · glisse pour te déplacer</p>
+<script>
+window.PAGE = { youtube: 'MNrMJ1iRiWU', contenu: ({ ph, clip }) => [
+  { id: 'resultats', nav: 'Résultats', cote: 'h', titre: 'Les résultats', sous: 'Des physiques construits au street lifting.', cartes: [
+    { cls: 'photos', t: 'Moi', h: `<div class="rang">${ph('richard-1', 150, 200, 'Skinny fat')}${ph('richard-2', 150, 200, 'Plus sec')}${ph('richard-3', 150, 200, 'Plus gras')}${ph('richard-4', 150, 200, 'Prise de masse')}${ph('richard-5', 150, 200, "Aujourd'hui")}${ph('richard-6', 150, 200, '', 'colle')}</div>` },
+    { cls: 'photos', t: 'Nicolas', h: `<div class="rang">${ph('nico-avant', 180, 240, 'Avant')}${ph('nico-flex', 180, 240, 'Pendant')}${ph('nico-apres', 180, 240, 'Après')}</div>` },
+    { cls: 'photos', t: 'Hédi', h: `<div class="rang">${ph('hedi-avant', 180, 240, 'Avant')}${ph('hedi-apres', 180, 240, 'Après')}</div>` },
+    { cls: 'photos', t: 'Moi, de dos', h: `<div class="rang">${ph('dos-1', 360, 240, "Aujourd'hui")}${ph('dos-2', 360, 240, '')}</div>` },
+  ]},
+  { id: 'entrainement', nav: 'Entraînement', cote: 'g', titre: "L'entraînement", sous: 'Ce qui fait pousser le muscle.', cartes: [
+    { t: 'La surcharge progressive', h: `<div class="lignes"><div><em>+ de charge</em>le lest qui monte</div><div><em>+ de reps</em>à la même charge</div><div><em>+ de séries</em>plus de travail au total</div></div><p class="pied">Si rien ne monte, le corps n'a aucune raison de changer.</p>` },
+    { t: 'Les renfos', h: `<p>Les exos autour des 4 mouvements. Ce sont eux qui construisent le physique.</p><div class="lignes" style="margin-top:18px"><div><em>Muscle-up</em>lat pulldown, straight arm pulldown</div><div><em>Traction</em>rowing, curl</div><div><em>Dips</em>tous les press</div><div><em>Squat</em>hack squat, presse, RDL, Zercher</div></div>` },
+    { t: 'Cycle volume, puis cycle de force', h: `<p><b>Volume</b> : loin de tes PR, tu prends du muscle.</p><p><b>Force</b> : tu te rapproches de tes PR.</p><p class="pied">Tu testes pas tes 1RM tous les mois.</p>` },
+    { t: 'Ta semaine', h: `<div class="gros"><div><strong>4 à 5</strong>séances par semaine</div><div class="r"><strong>2×</strong>chaque muscle</div></div><p>Avec les renfos dedans.</p>` },
+    { t: 'Le bon dosage', h: `<p>Assez pour progresser. Assez peu pour récupérer.</p><p class="pied">De l'énergie à chaque séance. Dur, mais sans te blesser.</p>` },
+  ]},
+  { id: 'nutrition', nav: 'Nutrition', cote: 'd', titre: 'La nutrition', sous: 'Ce qui fait la différence dans le miroir.', cartes: [
+    { t: 'Calcule ton maintien', h: `<p>Ton métabolisme de base + tes dépenses de la journée = ton maintien.</p><p class="pied">Ton point de départ. Tout le reste se calcule à partir de là.</p>` },
+    { t: 'Track tes calories', h: `<p>Tu sais ce que tu manges vraiment, et tu vois si t'es en surplus, au maintien ou en déficit.</p><p class="pied">Au moins un temps.</p>` },
+    { t: 'Choisis ton objectif', h: `<div class="lignes"><div><em>+200 à 300</em>léger surplus, pour prendre du muscle</div><div><em>Maintien</em>avec tes protéines, tu prends quand même du muscle</div><div><em>−200 à 400</em>léger déficit, pour sécher ou faire une recompo</div></div><p class="pied">Exemple : maintien à 2 500 → 2 700 à 2 800, pas plus.</p>` },
+    { t: 'Tes protéines', h: `<div class="gros"><div class="r"><strong>1,6 à 2 g</strong>par kg de poids de corps, chaque jour</div></div><p>75 kg = 120 à 150 g. Œufs, viande, poisson, skyr, whey.</p>` },
+    { t: 'Séance ou jour off', h: `<p>Plus de glucides les jours de séance : c'est ton carburant.</p><p>Les protéines, pareil tous les jours.</p><p class="pied">Sur la semaine, tu restes dans ta cible.</p>` },
+  ]},
+  { id: 'pieges', nav: 'Pièges', cote: 'b', titre: 'Les pièges', sous: 'Ce qui te fait perdre des mois.', cartes: [
+    { t: 'Trop de calories en prise de masse', h: `<div class="compare"><div class="non"><span>Ce qu'on voit souvent</span><strong>2 500 → 3 400</strong></div><div><span>Ce qu'il faut</span><strong>2 500 → 2 800</strong></div></div><p class="pied">Le surplus en trop part en gras.</p>` },
+    { t: 'Croire qu\'il faut un surplus de fou', h: `<p>T'es pas bodybuilder, ni athlète pro.</p><p class="pied">Au maintien + tes protéines : tu prends du muscle.</p>` },
+    { t: 'Trop de gras ? Recompo', h: `<p>Léger déficit, plus de calories les jours de séance.</p><p class="pied">Un peu moins sur la balance, et tu continues de prendre du muscle.</p>` },
+    { t: 'Tout te priver', h: `<p>Fais-toi plaisir de temps en temps : un gâteau avant la séance, ça rentre dans tes calories.</p><p class="pied">Ce qui compte, c'est le total de ta journée.</p>` },
+    { cls: 'citation', t: 'Ma règle', h: `<p>« Je m'affame pas pour sécher. Et je me donne pas envie de vomir pour prendre du muscle. »</p>` },
+  ]},
+] };
+</script>
+<script src="page.js"></script>
+</body>
+</html>
