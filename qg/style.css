@@ -817,3 +817,6 @@ body.agdrag,body.agdrag *{cursor:grabbing!important}
 .agpop.mob .apb .btn{min-height:42px;padding:8px 14px;font-size:13.5px}
 .agpop.mob .aph .ic{width:40px;height:40px}
 a.evc{text-decoration:none}
+/* qg-v59 : Vidéos & liens sur téléphone : titre en entier, puis les boutons sur leur propre ligne */
+.mrow.mv .s{grid-column:1/-1;white-space:normal}
+.mrow.mv .p{grid-column:1/-1;grid-row:auto;justify-content:flex-start;margin-top:6px}
