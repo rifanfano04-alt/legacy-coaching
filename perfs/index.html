@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progresser sur tes perfs · LEGACY</title>
+<meta name="claude:search" content="Page infinie à explorer autour d'une vidéo : fond noir à points blancs, grand logo en arrière-plan et, tout autour de la vidéo, les grandes idées reliées par des câbles comme un feuillage. On zoome, on se déplace et on lit comment progresser sur ses perfs en street lifting : formats de force, RPE, semaine type, renfos, récup, cycles et peaking, avec les vidéos avant / après des athlètes. Ressemble à une carte mentale ou à un tableau infini façon Figma.">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="La vidéo « Comment progresser sur tes perfs en street lifting » et, tout autour, ses grandes idées : ta force, ta semaine, gratter des kilos, jusqu'à ton PR, et les résultats des athlètes.">
+<link rel="icon" href="../favicon.svg">
+<link rel="canonical" href="https://rifanfano04-alt.github.io/legacy-coaching/perfs/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rifanfano04-alt.github.io/legacy-coaching/perfs/">
+<meta property="og:title" content="Progresser sur tes perfs · LEGACY">
+<meta property="og:description" content="La vidéo « Comment progresser sur tes perfs en street lifting » et, tout autour, ses grandes idées : ta force, ta semaine, gratter des kilos, jusqu'à ton PR, et les résultats des athlètes.">
+<meta property="og:image" content="https://rifanfano04-alt.github.io/legacy-coaching/perfs/poster.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<canvas id="pts" aria-hidden="true"></canvas>
+<div id="scene" aria-label="Carte de la vidéo : glisse pour te déplacer, zoome pour lire">
+  <div id="monde">
+    <svg id="logo" viewBox="0 0 884 1510" aria-hidden="true"><path fill-rule="evenodd" d="M440 1 L559 323 L559 339 L522 367 L524 494 L611 453 L630 415 L642 406 L878 318 L883 324 L729 508 L436 662 L164 521 L1 325 L250 411 L268 452 L358 497 L359 367 L323 338 L322 322Z M868 500 L875 502 L875 697 L684 802 L684 1265 L507 1509 L508 882 L426 922 L354 878 L354 702 L363 700 L428 737 L440 736Z M35 505 L214 627 L216 983 L434 1122 L433 1508 L244 1246 L34 1098Z"/></svg>
+    <svg id="cables" aria-hidden="true"></svg>
+    <div class="video" id="video">
+      <button class="voile" id="voile" aria-label="Lire la vidéo"><i class="lire"><svg viewBox="0 0 24 24"><path d="M6 3.5v17L20 12z"/></svg>Regarder · 6 min 31</i></button>
+    </div>
+  </div>
+</div>
+<header>
+  <svg viewBox="0 0 884 1510" aria-hidden="true"><path fill-rule="evenodd" d="M440 1 L559 323 L559 339 L522 367 L524 494 L611 453 L630 415 L642 406 L878 318 L883 324 L729 508 L436 662 L164 521 L1 325 L250 411 L268 452 L358 497 L359 367 L323 338 L322 322Z M868 500 L875 502 L875 697 L684 802 L684 1265 L507 1509 L508 882 L426 922 L354 878 L354 702 L363 700 L428 737 L440 736Z M35 505 L214 627 L216 983 L434 1122 L433 1508 L244 1246 L34 1098Z"/></svg>
+  <div><b>Progresser sur tes perfs</b><span>en street lifting</span></div>
+</header>
+<div class="outils">
+  <button class="moins" id="moins" aria-label="Dézoomer">−</button>
+  <button class="plus" id="plus" aria-label="Zoomer">+</button>
+  <button class="txt" id="tout" aria-label="Tout voir">Tout voir</button>
+</div>
+<nav id="aller" aria-label="Aller à"></nav>
+<p id="aide">Molette pour zoomer · glisse pour te déplacer</p>
+<script>
+window.PAGE = { youtube: '4ItPOTroDT8', contenu: ({ ph, clip }) => [
+  { id: 'resultats', nav: 'Résultats', cote: 'h', titre: 'Les résultats', sous: 'Mes athlètes, avant et après.', cartes: [
+    { cls: 'clips', t: 'Coline', h: `<p class="mvt">Muscle-up</p><p class="chiffre">Le premier</p><div class="rang">${clip('coline-mu-avant', 'Avant')}${clip('coline-mu-apres', 'Son 1er muscle-up', 1)}</div>` },
+    { cls: 'clips', t: 'Nicolas', h: `<p class="mvt">Muscle-up</p><p class="chiffre">PDC → +5 kg</p><div class="rang">${clip('nico-mu-avant', 'Avant · PDC')}${clip('nico-mu-apres', 'Après · +5 kg', 1)}</div>` },
+    { cls: 'clips', t: 'Mathias', h: `<p class="mvt">Muscle-up</p><p class="chiffre">1er MU → +7,5 kg</p><div class="rang">${clip('mathias-mu-avant', 'Avant')}${clip('mathias-mu-apres', 'Après · +7,5 kg', 1)}</div>` },
+    { cls: 'clips', t: 'Hédi', h: `<p class="mvt">Muscle-up</p><p class="chiffre">+2,5 → +10 kg<small>en 3 mois</small></p><div class="rang">${clip('hedi-mu-10kg', 'Après · +10 kg', 1, 240)}</div>` },
+    { cls: 'clips', t: 'Jérémy', h: `<p class="mvt">Dips</p><p class="chiffre">80 → 100 kg<small>en 4 mois</small></p><div class="rang">${clip('jeremy-dips-100kg', 'Après · 100 kg', 1, 240)}</div>` },
+    { cls: 'clips', t: 'Mathias', h: `<p class="mvt">Squat</p><p class="chiffre">100 → 157,5 kg</p><div class="rang">${clip('mathias-squat-avant', 'Avant · 100 kg')}${clip('mathias-squat-apres', 'Après · 157,5 kg', 1)}</div>` },
+  ]},
+  { id: 'force', nav: 'Force', cote: 'g', titre: 'Ta force', sous: '01 · Varier le volume et l\'intensité.', cartes: [
+    { t: 'Deux formats de force', h: `<div class="gros"><div><strong>5×5</strong>Force en volume<br>plus de séries, plus de reps</div><div class="r"><strong>2×3</strong>Force en intensité<br>plus lourd, moins de reps</div></div><p class="pied">Tu fais de la force, mais pas toujours pareil.</p>` },
+    { t: 'Des rampes de lancement', h: `<svg class="rampe" viewBox="0 0 480 150" aria-hidden="true"><path d="M14 136 C150 134 250 112 330 70 S420 24 438 22"/><circle cx="438" cy="22" r="12"/><text x="380" y="70">PR</text></svg><p>Tu arrives à ton meilleur niveau le jour de ton PR.</p><p class="pied">Un PR, c'est pas forcément un 1RM : ça peut être un 2RM ou un 3RM.</p>` },
+    { t: 'Gérer ton intensité : le RPE', h: `<p>Le RPE monte, semaine après semaine.</p><div class="barres"><div style="height:46%">S1</div><div style="height:62%">S2</div><div style="height:80%">S3</div><div class="r" style="height:100%">S4</div></div><p>Un block dure 3 à 6 semaines. En général : 4.</p><p class="pied">RPE : ton effort ressenti, sur 10. RPE 8 = il te restait 2 reps.</p>` },
+    { t: 'Garder de la marge', h: `<div class="lignes"><div><em>L'intensité</em>pas à l'échec tout le temps : tu gardes des reps en réserve</div><div><em>Le volume</em>le nombre d'exos, de séries et de reps dans ta séance</div></div><p class="pied">Le but : récupérer pour chaque séance.</p>` },
+  ]},
+  { id: 'semaine', nav: 'Semaine', cote: 'd', titre: 'Ta semaine', sous: '02 · Fréquence, renfos, organisation.', cartes: [
+    { t: '2 à 3 fois par semaine', h: `<p>Chaque mouvement revient :</p><div class="lignes" style="margin-top:14px"><div><em>Primaire</em>le principal</div><div><em>Secondaire</em>le 2e passage</div><div><em>Tertiaire</em>en option, si tu aimes ça et que tu arrives à l'intégrer</div></div>` },
+    { t: 'Les renfos', h: `<div class="lignes"><div><em>Muscle-up</em>lat pulldown, straight arm pulldown</div><div><em>Traction</em>rowing, curl</div><div><em>Dips</em>tous les press : couché haltères, militaire, chest press</div><div><em>Squat</em>hack squat, presse unilatérale, RDL, Zercher</div></div><p class="pied">Loin des PR : tu progresses. Proche des PR : tu maintiens.</p>` },
+    { t: '4 à 5 séances : un exemple', h: `<div class="semaine"><em>Lundi</em><b>Muscle-up + Squat</b><em>Mardi</em><b>Traction + Dips</b><em>Mercredi</em><span class="off">Repos</span><em>Jeudi</em><b>Muscle-up + Squat</b><em>Vendredi</em><b>Traction + Dips</b><em>Samedi</em><span>Bonus, en option</span><em>Dimanche</em><span class="off">Repos</span></div><p class="pied">Et tu varies les formats d'une séance à l'autre.</p>` },
+    { t: 'Adapte ta semaine', h: `<p><b>Pas fan des jambes ?</b> Tu rajoutes des renfos dans chaque séance, avec un peu de push.</p><p><b>La séance bonus</b>, le samedi par exemple : plus de renfos, la technique du muscle-up, un peu de chest to bar.</p><p class="pied">Tu pratiques, sans aller chercher la perf.</p>` },
+  ]},
+  { id: 'kilos', nav: 'Kilos', cote: 'b', cx: -1150, titre: 'Gratter des kilos', sous: '03 · Récup, technique, points faibles.', cartes: [
+    { t: 'La récup', h: `<div class="lignes"><div><em>Le sommeil</em>c'est là que tu récupères</div><div><em>L'énergie</em>à chacune de tes séances</div><div><em>L'intensité</em>tu peux enfin en mettre</div></div><p class="pied">Pas de récup, pas d'intensité.</p>` },
+    { cls: 'citation', t: 'La technique', h: `<p>« Même les champions du monde bossent leur technique. »</p><p class="pied">Remets-toi toujours en question : c'est là que tu grattes des kilos.</p>` },
+    { t: 'Bosser tes points faibles', h: `<p>Loin de tes PR, sur tes formats secondaires ou tertiaires.</p><div class="lignes" style="margin-top:16px"><div><em>Tempo</em>une descente faible</div><div><em>Posé</em>un temps d'arrêt dans le mouvement</div><div><em>Lock</em>à la traction</div><div><em>Transition</em>au muscle-up</div><div><em>Gainage</em>sur tous les mouvements</div></div>` },
+  ]},
+  { id: 'pr', nav: 'Ton PR', cote: 'b', cx: 1150, titre: "Jusqu'à ton PR", sous: '04 · Tes cycles, puis le peaking.', cartes: [
+    { t: 'En général : 3 cycles', h: `<div class="etapes"><div><em>Volume</em>beaucoup de reps : de la force, mais en volume</div><div><em>Transition</em>moins de volume, tu repères tes défauts</div><div class="r"><em>Force</em>tu vas chercher tes PR</div></div><p class="pied">Chaque cycle prépare le suivant : c'est ta rampe de lancement.</p>` },
+    { t: 'Le cycle de force : 2 options', h: `<p>Une fois tes défauts corrigés :</p><div class="etapes" style="margin-top:14px"><div><em>Force pure</em>tu enlèves tout. 2 séances par mouvement : une vraiment en intensité, l'autre plus basse, pour pratiquer sans te tuer</div><div><em>Ton format</em>un format posé, ou un autre qui t'a réussi, pour rester en forme jusqu'au jour du PR</div></div>` },
+    { t: 'Le peaking, en option', h: `<div class="etapes"><div><em>Semaine 1</em>RPE 6, un single</div><div><em>Semaine 2</em>RPE 7, un single</div><div><em>Ensuite</em>plus lourd chaque semaine</div><div><em>Fin</em>3 jours de récup</div><div class="r"><em>Le test</em>tu testes ton max</div></div><p class="pied">Un single = 1 seule rep. Le nombre de semaines est un exemple.</p>` },
+  ]},
+] };
+</script>
+<script src="page.js"></script>
+</body>
+</html>
