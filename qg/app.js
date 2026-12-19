@@ -49,6 +49,8 @@ const PLAGES=()=>(S.reg.plages||[]).map(p=>({...p,t:p.kind==='prosp'?'Prospectio
 // ---------- accès base ----------
 async function q(p){const {data,error}=await p;if(error){console.error(error);toast('Erreur base : '+(error.message||'?'));throw error}return data}
 const T=t=>SB.from(t);
+// qg-v61 : la base ne renvoie que 1 000 lignes par demande → on lit par paquets de 1 000 jusqu'au bout (le 19/12, les 70 comptes de la récolte étaient après la 1 000e ligne : « 0 compte à contacter »)
+async function tout(mk){const P=1000;let all=[];for(let k=0;k<200000;k+=P){const d=await q(mk().range(k,k+P-1));all=all.concat(d||[]);if(!d||d.length<P)break}return all}
 async function upd(table,id,patch,local){const de=table==='prospects'&&local&&patch.etape&&patch.etape!==local.etape?local.etape:null;await q(T(table).update(patch).eq('id',id));if(local)Object.assign(local,patch);if(de)T('etapes').insert({prospect_id:id,de,vers:patch.etape,jour:TODAY}).then(r=>{if(!r.error)(S.eh=S.eh||[]).push({prospect_id:id,de,vers:patch.etape,jour:TODAY})},()=>{})}
 async function ins(table,row){const r=await q(T(table).insert(row).select().single());return r}
 async function del(table,id){await q(T(table).delete().eq('id',id))}
@@ -76,9 +78,9 @@ async function setReg(cle,valeur){
 
 async function loadAll(){
   const [pr,no,ig,dm,vi,cl,le,at,ve,ag,re,of,ms,li,co,pf,rr,eh]=await Promise.all([
-    q(T('prospects').select('*').order('created_at',{ascending:false})),
-    q(T('notes').select('*').order('created_at',{ascending:false})),
-    q(T('ig_comptes').select('*').order('created_at',{ascending:true})),
+    tout(()=>T('prospects').select('*').order('created_at',{ascending:false}).order('id')),
+    tout(()=>T('notes').select('*').order('created_at',{ascending:false}).order('id')),
+    tout(()=>T('ig_comptes').select('*').order('created_at',{ascending:true}).order('id')),
     q(T('dm_jours').select('*')),
     q(T('videos').select('*').order('created_at',{ascending:true})),
     q(T('clics').select('slug,created_at').limit(20000)),
@@ -1731,14 +1733,30 @@ const gLibres=()=>{const mine=new Set(S.agenda.map(e=>e.gcal).filter(Boolean)),v
 const RDV_STOP=new Set(['richard','lgcy','richardlgcy','and','avec','with','minute','minutes','meeting','appel','call','legacy','coaching','rdv','meet','google','decouverte','gmail','hotmail','outlook','yahoo','icloud','live','com','net']);
 // qg-v53 : un mot du nom de la réservation doit être un mot entier du prospect (« keran » dans « keranito » oui ;
 // « amar » caché dans l'email « mamaradiallo458 » NON : c'est ce qui mettait « Amar » à la place de « Diallo Mamadou »)
+// qg-v60 : réponse en 3 niveaux. 0 = pas lui ; 1 = seulement le prénom ou le pseudo (c'est deviner) ;
+// 2 = sûr : son nom de famille, ou le squelette de son pseudo (« mat.qgnr29 » = Mathieu Quéguiner, email queguinermathieu…).
+// Bug du 18/12 : « Mathieu » (Quéguiner, @mat.qgnr29) mis aussi sur Mathieu Laphilippe juste à cause du prénom.
+const RDV_GEN=new Set(['lift','lifts','lifting','lifter','street','streetlift','streetlifting','workout','fitness','muscu','muscle','sport','sports','coach','training','power','strength','calisthenics','cali','officiel','official','athlete','team','life','real','perf','contact','perso']);
+const squel=w=>w.replace(/[aeiouy]/g,'');
 const nomOk=(p,ev)=>{const K=[p.prenom,p.insta,(p.email||'').split('@')[0]].map(x=>sansAcc(x));
   const P=[...new Set(K.flatMap(x=>[x.replace(/[^a-z0-9]/g,''),...x.split(/[^a-z]+/)]))].filter(x=>x.length>=3&&!RDV_STOP.has(x));
   const mails=String(ev.who||'').match(/[^\s@]+@[^\s@]+/g)||[];
   const W=sansAcc((ev.t||'')+' '+String(ev.who||'').replace(/[^\s@]+@[^\s@]+/g,' ')+' '+mails.map(m=>m.split('@')[0]).join(' ')).split(/[^a-z]+/).filter(w=>w.length>=3&&!RDV_STOP.has(w));
   // le prospect a un vrai prénom (Amar, Christophe…) : il doit être dans le nom de la réservation, sinon ce n'est pas lui
-  const pr=sansAcc(p.prenom||'').trim();
-  if(/^[a-z]{3,}$/.test(pr)&&!RDV_STOP.has(pr)&&!W.some(w=>w===pr||(pr.length>=4&&w.startsWith(pr))||(w.length>=4&&pr.startsWith(w))))return false;
-  return W.some(w=>P.some(x=>x===w||(w.length>=4&&x.startsWith(w))||(w.length>=4&&x.length>w.length+1&&x.endsWith(w))))};
+  // (un diminutif suffit : « Mat » pour « Mathieu »)
+  const pr=sansAcc(p.prenom||'').trim(),prOk=/^[a-z]{3,}$/.test(pr)&&!RDV_STOP.has(pr);
+  if(prOk&&!W.some(w=>w===pr||w.startsWith(pr)||(w.length>=4&&pr.startsWith(w))))return 0;
+  // son nom de famille = ce qui reste de son pseudo / de son email une fois le prénom retiré
+  const parts=[p.insta,(p.email||'').split('@')[0]].flatMap(x=>sansAcc(x).split(/[^a-z]+/)).filter(x=>x.length>=3&&!RDV_STOP.has(x)&&!RDV_GEN.has(x));
+  const nomP=[...new Set(parts.map(x=>{if(prOk&&x!==pr){if(x.startsWith(pr))return x.slice(pr.length);if(x.endsWith(pr))return x.slice(0,-pr.length)}return prOk&&(x===pr||pr.startsWith(x))?'':x}))].filter(x=>x.length>=4&&!RDV_GEN.has(x));
+  // le 1er mot du nom tapé sur Calendly, c'est son prénom : il ne compte pas comme nom de famille
+  const t0=sansAcc(calNom(ev)).split(/[^a-z]+/).filter(w=>w.length>=3)[0]||'',BL=W.join(' ');
+  const fort=nomP.some(x=>(!(t0&&(x===t0||x.startsWith(t0)||t0.startsWith(x)))&&BL.includes(x))||(!/[aeiouy]/.test(x)&&W.some(w=>w.length>x.length&&squel(w).includes(x))));
+  if(fort)return 2;
+  // la réservation porte un autre nom que le sien (« queguiner » alors que lui, c'est « laphilippe ») : ce n'est pas lui
+  const reste=W.flatMap(w=>{let r=w;[pr,...P].filter(x=>x&&x.length>=3).sort((a,b)=>b.length-a.length).forEach(x=>{r=r.split(x).join(' ')});return r.split(' ')}).filter(x=>x.length>=4&&!RDV_GEN.has(x));
+  if(nomP.length&&reste.length)return 0;
+  return W.some(w=>P.some(x=>x===w||(w.length>=4&&x.startsWith(w))||(w.length>=4&&x.length>w.length+1&&x.endsWith(w))))?1:0};
 const mnH=h=>{const [a,b]=String(h||'0:0').split(':').map(Number);return a*60+b};
 async function gTrouve(p,dd,hh){
   if(!G.on||!await gTok(true))return null;
@@ -1753,21 +1771,32 @@ const calNom=ev=>String(ev.t||'').replace(/\s+(and|et|&)\s+richard[\s_]*lgcy.*$/
 const calOuverts=()=>S.prospects.filter(p=>!['gagne','perdu'].includes(p.etape));
 // Automatique : dès qu'une réservation Calendly apparaît dans Google Agenda, on retrouve le prospect (email, sinon nom) et sa fiche passe en « R1 calé »
 // Si personne ou plusieurs prospects correspondent, ou si c'est le nom d'un athlète : on ne touche à rien (le rendez-vous reste juste dans l'agenda)
+// qg-v60 : un prénom seul, c'est deviner. On relie tout seul seulement si : même email ; ou son nom de famille / le squelette
+// de son pseudo est dans la réservation (un seul prospect) ; ou, avec juste le prénom, s'il est le SEUL à correspondre ET qu'un
+// rendez-vous lui a été proposé (R1/R2 proposé, calé, ou R1 fait). Sinon le rendez-vous reste dans l'agenda, à relier d'un clic.
+const CAL_ATT=['r1p','r1','r1f','r2p','r2c'];
 const calQui=ev=>{
   const mails=String(ev.who||'').toLowerCase().match(/[\w.+-]+@[\w.-]+/g)||[],L=calOuverts();
   const parMail=L.filter(p=>p.email&&mails.includes(String(p.email).toLowerCase().trim()));if(parMail.length===1)return parMail[0];
-  const parNom=L.filter(p=>nomOk(p,ev));if(parNom.length!==1)return null;
+  const sc=L.map(p=>({p,n:nomOk(p,ev)})).filter(o=>o.n);if(!sc.length)return null;
   if(S.athletes.some(a=>nomOk({prenom:a.prenom},ev)))return null;
-  return parNom[0];
+  const forts=sc.filter(o=>o.n===2);if(forts.length)return forts.length===1?forts[0].p:null;
+  return sc.length===1&&CAL_ATT.includes(sc[0].p.etape)?sc[0].p:null;
 };
+// qg-v60 : une réservation ne peut aller qu'à UNE fiche. Le 18/12, relier Mat à la main pendant que l'automatique vérifiait
+// a mis le même R1 sur 2 fiches. Celui qui prend le rendez-vous le premier le garde (20 s le temps d'enregistrer, puis l'agenda fait foi).
+const CAL_PRIS=new Map();
+const calPris=(id,pid)=>{const c=CAL_PRIS.get(id);return !!c&&c.pid!==pid&&(Date.now()-c.t<20000||S.agenda.some(e=>e.gcal===id&&e.pid===c.pid))};
 const CAL_VU=new Set();let calBusy=false;
 async function calAuto(){
   if(calBusy||!G.on)return;calBusy=true;
   // liste des réservations encore valables prise AVANT de commencer (la liste Google est vidée dès qu'on y supprime un doublon)
   const viv=new Set(Object.values(G.cache).flat().filter(x=>x&&x.ext).map(x=>x.id));
   try{for(const ge of gLibres().filter(x=>x.cal&&!CAL_VU.has(x.id)&&diff(x.d)>=0&&diff(x.d)<=21)){
-    CAL_VU.add(ge.id);const p=calQui(ge);if(!p)continue;
+    CAL_VU.add(ge.id);if(calPris(ge.id,''))continue;const p=calQui(ge);if(!p)continue;
     const r=await T('agenda').select('id').eq('gcal_id',ge.id);if(r&&r.data&&r.data.length)continue;   // déjà relié depuis un autre écran
+    if(calPris(ge.id,p.id)||S.agenda.some(e=>e.gcal===ge.id))continue;   // relié à la main pendant qu'on vérifiait : on ne touche à rien
+    CAL_PRIS.set(ge.id,{pid:p.id,t:Date.now()});
     await calRelier(ge,p,true,viv);
   }}catch(err){console.error(err)}finally{calBusy=false}
 }
@@ -2176,7 +2205,10 @@ function openFait(p,mode){
 async function lmSent(p){const patch={lm_envoye:TODAY};if(['nouveau','contacte'].includes(p.etape)){patch.etape='contacte';patch.chance=BASE.contacte;patch.action=NEXT.contacte;patch.next_date=iso(d(2))}await upd('prospects',p.id,patch,p);await addNote(p,'Lead magnet envoyé.');render();openSheet(p.id);toast('Lead magnet noté · prochaine étape : caler le R1')}
 async function calerMeet(p,dd,hh,ge0,auto){
   const r=quelR(p),k=r==='r1'?'r1':'r2c',from=p.etape;
-  const ge=ge0||await gTrouve(p,dd,hh);if(ge){dd=ge.d;hh=ge.h}
+  // qg-v60 : un rendez-vous Google déjà pris par une autre fiche n'est jamais relié une 2e fois
+  if(ge0&&calPris(ge0.id,p.id)){const o=S.prospects.find(x=>x.id===CAL_PRIS.get(ge0.id).pid);toast(`Ce rendez-vous est déjà sur la fiche de ${o?o.prenom||o.insta:'quelqu\'un d\'autre'}`);return}
+  let ge=ge0||await gTrouve(p,dd,hh);if(ge&&!ge0&&calPris(ge.id,p.id))ge=null;
+  if(ge){dd=ge.d;hh=ge.h;CAL_PRIS.set(ge.id,{pid:p.id,t:Date.now()})}
   await addEvent({d:dd,h:hh,e:ge&&ge.e&&ge.e>hh?ge.e:plus(hh,30),t:r.toUpperCase()+' · '+(ge&&ge.cal?calNom(ge):p.prenom),s:r==='r1'?'Appel découverte':"Présentation de l'offre",k:'meet',pid:p.id,gcal:ge?ge.id:null,meet:ge?ge.meet:null});
   await upd('prospects',p.id,{etape:k,chance:BASE[k],action:NEXT[k],next_date:dd},p);
   if(from!==k)await addNote(p,`« ${etapeT(from)} » → « ${etapeT(k)} »`);
