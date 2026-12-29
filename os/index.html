@@ -1829,13 +1829,13 @@ html.acc-on,html.acc-on body{overflow:hidden}
 @keyframes accGo{from{visibility:visible;opacity:0;transform:translate(-50%,10px)}to{visibility:visible;opacity:1;transform:translateX(-50%)}}
 /* les étapes */
 .acc-etapes{position:relative;min-height:100%;width:min(460px,100%);margin:0 auto;padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(22px + env(safe-area-inset-bottom,0px));box-sizing:border-box;display:grid;grid-template-rows:auto 1fr auto}
-.acc-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-right:84px}
+.acc-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-right:98px}
 .acc-prog i{display:grid;gap:6px;font:500 7.5px var(--f-mono);letter-spacing:.14em;color:rgba(233,237,241,.35);white-space:nowrap}
 .acc-prog b{height:3px;background:rgba(233,237,241,.14)}
 .acc-prog i.fait b{background:rgba(233,237,241,.6)}
 .acc-prog i.now{color:var(--data)}
 .acc-prog i.now b{background:var(--red);box-shadow:0 0 8px rgba(255,59,59,.6)}
-.acc-etapes .acc-passer{top:calc(8px + env(safe-area-inset-top,0px))}
+.acc-etapes .acc-passer{top:calc(2px + env(safe-area-inset-top,0px));right:12px;min-height:44px;padding:0 4px 0 12px;font-weight:600;font-size:10.5px;letter-spacing:.14em;color:var(--data)}
 .acc-corps{grid-row:2;padding:26px 0 18px;display:grid;align-content:start;gap:14px;animation:accFondu .35s ease-out}
 .acc-bas{grid-row:3;display:grid;gap:8px}
 .acc-k{font:500 9px var(--f-mono);letter-spacing:.22em;color:var(--red)}
@@ -9736,7 +9736,7 @@ let accInvite = null;   // Android : la fenêtre d'installation de Chrome, gard�
 addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); accInvite = ev; });
 const ACC_VID = {};     // les vidéos choisies pendant la session (adresse locale), pour que le coach puisse les revoir dans la maquette
 const BILAN_PAGES = [
-  { k: "videos", t: "Tes perfs en vidéo", sous: "Tes meilleures séries récentes, filmées de profil et en entier. Ton coach les regarde avant ta première semaine.", videos: ["Squat", "Dips", "Traction", "Muscle-up", "Autre"] },
+  { k: "videos", t: "Tes perfs en vidéo", sous: "Tes meilleures séries récentes, filmées de profil et en entier. Tu les as déjà envoyées à ton coach, ou tu n'en as pas ? Passe cette étape.", videos: ["Squat", "Dips", "Traction", "Muscle-up", "Autre"] },
   { k: "photos", t: "Tes photos de départ", sous: "Face, profil, dos. Privées : seulement toi et ton coach. Elles serviront à voir ta progression.", photos: ["Face", "Profil", "Dos"] }
 ];
 // le tour : chaque espace avec SON onglet allumé dans la barre du bas (records et labo sont deux onglets différents)
@@ -9886,9 +9886,10 @@ function etapes(etape) {
       <div class="acc-regl"><button type="button" class="acc-tog" id="acc-voix" aria-pressed="${voiceOn}">VOIX DE LEX · ${voiceOn ? "ON" : "OFF"}</button><button type="button" class="acc-tog" id="acc-micro" aria-pressed="${!!ACC.micro}">${ACC.micro ? "MICRO · AUTORISÉ ✓" : "MICRO · AUTORISER"}</button></div>`;
     bas = `<button type="button" class="btn" id="acc-suiv">SUIVANT ›</button>`;
   } else if (etape === "bilan") {
-    const P = BILAN_PAGES[Math.min(ACC.page, BILAN_PAGES.length - 1)];
-    corps = `<div class="acc-k">ÉTAPE 3 · TON BILAN DE DÉPART · ${ACC.page + 1} / ${BILAN_PAGES.length}</div><h2>${P.t}</h2>${P.sous ? `<p class="acc-p">${P.sous}</p>` : ""}${pageBilan(P, R)}`;
-    bas = `<button type="button" class="btn" id="acc-suiv">${ACC.page >= BILAN_PAGES.length - 1 ? "ENVOYER À MON COACH ›" : "SUIVANT ›"}</button><button type="button" class="acc-lien" id="acc-prec">‹ RETOUR</button>`;
+    // (29/12, coach) rien d'obligatoire : tant que rien n'est ajouté, PLUS TARD passe tout le bilan (ouvert seul depuis la semaine : on envoie ou on ferme)
+    const P = BILAN_PAGES[Math.min(ACC.page, BILAN_PAGES.length - 1)], der = ACC.page >= BILAN_PAGES.length - 1, vide = !ACC.seul && !bilanNb(R);
+    corps = `<div class="acc-k">ÉTAPE 3 · TON BILAN · FACULTATIF · ${ACC.page + 1} / ${BILAN_PAGES.length}</div><h2>${P.t}</h2>${P.sous ? `<p class="acc-p">${P.sous}</p>` : ""}${pageBilan(P, R)}`;
+    bas = `<button type="button" class="btn" id="acc-suiv">${!der ? "SUIVANT ›" : vide ? "PLUS TARD ›" : "ENVOYER À MON COACH ›"}</button>${vide && !der ? `<button type="button" class="btn ghost" id="acc-tard">PLUS TARD</button>` : ""}<button type="button" class="acc-lien" id="acc-prec">‹ RETOUR</button>`;
   } else if (etape === "tour") {
     const [ic, onglet, t, tx] = TOUR[ACC.tour];
     corps = `<div class="acc-k">ÉTAPE 4 · TON APP · ${ACC.tour + 1} / ${TOUR.length}</div>
@@ -9898,13 +9899,14 @@ function etapes(etape) {
       <div class="acc-pts">${TOUR.map((_, i) => `<i class="${i === ACC.tour ? "on" : ""}"></i>`).join("")}</div>`;
     bas = `<button type="button" class="btn" id="acc-suiv">${ACC.tour >= TOUR.length - 1 ? "TERMINER ›" : "SUIVANT ›"}</button>${ACC.tour ? `<button type="button" class="acc-lien" id="acc-prec">‹ RETOUR</button>` : ""}`;
   } else {
-    corps = `<div class="acc-fin"><i class="acc-logo-fin" aria-hidden="true"></i><div class="acc-k">TOUT EST PRÊT</div><h2>C'est parti, ${a.prenom}</h2><p class="acc-p">Ton coach a reçu ton bilan. Ta première semaine t'attend.</p></div>`;
+    corps = `<div class="acc-fin"><i class="acc-logo-fin" aria-hidden="true"></i><div class="acc-k">TOUT EST PRÊT</div><h2>C'est parti, ${a.prenom}</h2><p class="acc-p">${bilanNb(R) ? "Ton coach a reçu ton bilan. Ta première semaine t'attend." : "Ta semaine t'attend. Tes vidéos et tes photos, tu pourras les envoyer plus tard."}</p></div>`;
     bas = `<button type="button" class="btn" id="acc-suiv">OUVRIR MA SEMAINE ›</button>`;
   }
   ov.innerHTML = `<div class="acc-etapes">${etape === "fin" ? "" : prog}<div class="acc-corps">${corps}</div><div class="acc-bas">${bas}</div>${etape === "fin" ? "" : `<button type="button" class="acc-passer" id="acc-passer">PASSER ▸▸</button>`}</div>`;
   ov.scrollTop = 0;
   brancherEtape(etape);
 }
+const bilanNb = R => Object.keys((R && R.videos) || {}).length + Object.keys((R && R.photos) || {}).length;
 function pageBilan(P, R) {
   if (P.videos) return `<div class="acc-vids">${P.videos.map(v => { const x = (R.videos || {})[v]; return `<button type="button" class="acc-vid${x ? " pris" : ""}" data-vid="${v}"${x && x.vignette ? ` style="background-image:url(${x.vignette})"` : ""}><i aria-hidden="true">${x ? "▶" : "+"}</i><span>${v.toUpperCase()}</span>${x ? `<small>${x.duree ? Math.round(x.duree) + " S" : "VIDÉO"}</small>` : ""}</button>`; }).join("")}</div><p class="acc-note">Facultatif : tu pourras en envoyer d'autres plus tard.</p>`;
   return `<div class="acc-photos">${P.photos.map(p => { const ph = (R.photos || {})[p]; return `<button type="button" class="acc-ph${ph ? " pris" : ""}" data-ph="${p}" ${ph ? `style="background-image:url(${ph})"` : ""}><i aria-hidden="true"></i><span>${p.toUpperCase()}</span></button>`; }).join("")}</div><p class="acc-note">Facultatif : tu pourras les ajouter plus tard.</p>`;
@@ -9957,8 +9959,11 @@ function brancherEtape(etape) {
     ov.querySelectorAll("[data-vid]").forEach(b => b.onclick = () => choisirVideo(x => { R.videos = R.videos || {}; R.videos[b.dataset.vid] = { nom: x.nom, taille: x.taille, duree: x.duree, vignette: x.vignette }; ACC_VID[a.code + "|" + b.dataset.vid] = x.url; etapes("bilan"); }));
     ov.querySelectorAll("[data-ph]").forEach(b => b.onclick = () => choisirPhotoCarte(url => { R.photos = R.photos || {}; R.photos[b.dataset.ph] = url; etapes("bilan"); }));
     prec.onclick = () => { if (ACC.page > 0) { ACC.page--; etapes("bilan"); } else etapes("lex"); };
+    const plusTard = () => { ACC.tour = 0; etapes("tour"); };
+    if (q("#acc-tard")) q("#acc-tard").onclick = plusTard;
     suiv.onclick = () => {
       if (ACC.page < BILAN_PAGES.length - 1) { ACC.page++; etapes("bilan"); return; }
+      if (!ACC.seul && !bilanNb(R)) return plusTard();   // rien d'ajouté : rien n'est envoyé
       // envoyé au coach (maquette : gardé sur l'appareil ; dans l'app : les vidéos et les photos dans Drive)
       const t = bilansDepart(); t[a.code] = Object.assign({}, R, { le: new Date().toISOString() });
       let lourd = false;
@@ -15724,6 +15729,8 @@ const bdFermer = t => { fermerAccueil(); document.documentElement.classList.remo
 }; }
 { const o = terminerAccueil; terminerAccueil = function () {
   if (typeof ACC !== 'undefined' && ACC && ACC.seul) return bdFermer();
+  // (29/12, coach) accueil passé sans rien envoyer : l'app normale tout de suite ; le bandeau « Ton bilan de départ » ne revient que dans 3 jours
+  try { if (typeof ACC !== 'undefined' && ACC && !bdEnvoye(ACC.a.code)) localStorage.setItem(BD_PT, String(Date.now())); } catch (e) {}
   return o.apply(this, arguments); }; }
 { const o = renderHome; renderHome = function () { const r = o.apply(this, arguments);
   try {
