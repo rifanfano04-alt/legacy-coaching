@@ -15746,9 +15746,9 @@ const bdFermer = t => { fermerAccueil(); document.documentElement.classList.remo
   return r; }; }
 
 /* ════════════ (08/12, coach) LES SURNOMS DE LEX ════════════
-   « LEX prononce super mal son prénom » : LEX appelle Kelyan « Khos », à l'écrit (sa bulle) comme à l'oral. À l'oral on lui fait lire
-   « Kosse », pour que le S s'entende. Le prénom du Sheet, de la carte et de la vue coach ne change pas. */
-{ const SURNOMS = [{ re: /\bkelyan\b/gi, ecrit: 'Khos', voix: /\b(?:kelyan|khos)\b/gi, dit: 'Kosse' }];
+   « LEX prononce super mal son prénom » : LEX appelle Kelyan « Khost » (avec un T, 01/01), à l'écrit (sa bulle) comme à l'oral. À l'oral on lui fait lire
+   « Koste », pour que le S et le T s'entendent. Le prénom du Sheet, de la carte et de la vue coach ne change pas. */
+{ const SURNOMS = [{ re: /\bkelyan\b/gi, ecrit: 'Khost', voix: /\b(?:kelyan|khost?)\b/gi, dit: 'Koste' }];
   const ecrit = t => typeof t !== 'string' ? t : SURNOMS.reduce((s, x) => s.replace(x.re, m => m === m.toUpperCase() ? x.ecrit.toUpperCase() : x.ecrit), t);
   const dit = t => typeof t !== 'string' ? t : SURNOMS.reduce((s, x) => s.replace(x.voix, x.dit), t);
   // la voix : tout ce que LEX dit passe par speechSynthesis.speak
@@ -16368,7 +16368,7 @@ window.BETA = { SYNC, version: '1' };
 window.BETA_DATA = [];
 /* (08/12, coach) LES SURNOMS : le nom affiché dans l'app (en-tête, carte, mur, LEX, vue coach). Le prénom du registre reste son
    identité en coulisses (code de l'app, mesures du LAB, dossier Drive), on n'y touche pas. Clé = prénom du registre en minuscules. */
-const SURNOMS = { kelyan: 'Khos' };
+const SURNOMS = { kelyan: 'Khost', khos: 'Khost' };   // (01/01, coach) avec un T ; « khos » = les téléphones qui ont encore l'ancien nom en mémoire
 window.betaSurnom = p => SURNOMS[String(p || '').trim().toLowerCase()] || p;
 const surnommer = a => { if (a && a.prenom) a.prenom = window.betaSurnom(a.prenom); return a; };
 
